@@ -1,0 +1,813 @@
+import QtQuick
+import QtQuick.Controls as QQC
+import Quickshell
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui as Ui
+import "Model.js" as Model
+
+// Groups down the side, the chosen group's tasks beside them, and the running
+// timer along the bottom.
+Item {
+  id: root
+
+  required property var store
+  required property var strings
+  property bool shown: false
+  property alias input: input
+  signal closeRequested()
+
+  property string chosen: "all"      // "all" | "none" | "notes" | a group's id
+  property string editingId: ""
+  property string pickingId: ""
+  property string cursorId: ""       // the row the keyboard is on
+  property string dragId: ""
+  property string dropView: ""
+  property bool namingGroup: false
+  property bool renaming: false
+  property string status: "todo"     // the open tab: "todo" | "in_progress" | "done"
+  property var undoBefore: null
+  property var undoAfter: null
+  property int undoTasks: -1         // tasks deleted along with a group
+  property double now: Date.now()
+
+  readonly property var tasksData: store.data_
+  readonly property var group: Model.find(tasksData.groups, chosen)
+  // Falls back to "all" if the chosen group was deleted on another monitor.
+  readonly property string page: ["all", "none", "notes"].indexOf(chosen) >= 0 || group ? chosen : "all"
+  readonly property bool notes: page === "notes"
+  readonly property var sections: notes ? [] : Model.sections(tasksData, page, status)
+  readonly property var running: Model.runningTask(tasksData)
+  readonly property var tally: notes ? { total: 0, done: 0, open: 0 } : Model.tally(tasksData, page)
+  readonly property bool canUndo: undoAfter !== null && undoAfter === tasksData
+  readonly property color fg: Commons.Color.popups.text
+  readonly property color accent: Commons.Color.accent
+
+  // A group's colour: the theme's accent, turned round the wheel by slot.
+  function tint(groupId) {
+    var g = Model.find(tasksData.groups, groupId)
+    if (!g) return Util.alpha(fg, 0.7)
+    var hue = (Math.max(0, accent.hslHue) + 0.12 + g.slot * 0.382) % 1
+    return Qt.hsla(hue, Util.clamp(accent.hslSaturation, 0.4, 0.65), Util.clamp(accent.hslLightness, 0.45, 0.72), 1)
+  }
+
+  readonly property color pageTint: group ? tint(page) : accent
+
+  function begin() {
+    now = Date.now()
+    focusInput()
+  }
+
+  function reset() {
+    editingId = ""
+    pickingId = ""
+    cursorId = ""
+    namingGroup = false
+    renaming = false
+  }
+
+  function focusInput() {
+    cursorId = ""
+    Qt.callLater(function() { input.forceActiveFocus() })
+  }
+
+  function refocus() {
+    if (cursorId === "") focusInput()
+    else Qt.callLater(function() { keys.forceActiveFocus() })
+  }
+
+  function go(view) {
+    reset()
+    chosen = view
+    flick.contentY = 0
+    focusInput()
+  }
+
+  function goNext(step) {
+    var views = ["all"].concat(tasksData.groups.map(function(g) { return g.id }), ["none", "notes"])
+    go(views[(views.indexOf(page) + step + views.length) % views.length])
+  }
+
+  // ---- changes
+
+  function submit(text) {
+    if (text.trim() === "") return
+    if (notes) store.apply(Model.addNote(tasksData, text, Model.newId(), Date.now()))
+    else {
+      status = "todo"
+      store.apply(Model.addTask(tasksData, text, group ? page : "", Model.newId(), Date.now()))
+    }
+  }
+
+  function show(next) {
+    status = next
+    editingId = ""
+    pickingId = ""
+    flick.contentY = 0
+    focusInput()
+  }
+
+  function showNext(step) {
+    var i = Model.STATUSES.indexOf(status) + step
+    if (!notes && i >= 0 && i < Model.STATUSES.length) show(Model.STATUSES[i])
+  }
+
+  // Acting on the row under the cursor can move it to another tab, so the
+  // cursor steps to its neighbour first.
+  function leaveRow(id) {
+    if (cursorId !== id) return
+    var list = rows()
+    var at = list.findIndex(function(t) { return t.id === id })
+    var next = list[at + 1] || list[at - 1]
+    if (next) cursorId = next.id
+    else focusInput()
+  }
+
+  function resetTask(id) {
+    leaveRow(id)
+    store.apply(Model.setStatus(tasksData, id, "todo", Date.now()))
+  }
+
+  function toggleTimer(id) {
+    if (status === "todo") leaveRow(id)
+    now = Date.now()
+    store.apply(Model.toggleTimer(tasksData, id, now))
+  }
+
+  function toggleDone(id) {
+    var task = Model.find(tasksData.tasks, id)
+    if (!task) return
+    leaveRow(id)
+    store.apply(Model.setStatus(tasksData, id, task.status === "done" ? "todo" : "done", Date.now()))
+  }
+
+  function moveTask(id, groupId) {
+    pickingId = ""
+    store.apply(Model.setGroup(tasksData, id, groupId))
+    refocus()
+  }
+
+  // The new group's id, or that of the group already called this.
+  function createGroup(name) {
+    var existing = Model.groupNamed(tasksData, name)
+    if (existing) return existing.id
+    var id = Model.newId()
+    store.apply(Model.addGroup(tasksData, name, id))
+    return id
+  }
+
+  function removeWithUndo(next) {
+    undoBefore = tasksData
+    undoTasks = -1
+    store.apply(next)
+    undoAfter = tasksData
+    undoTimer.restart()
+  }
+
+  function remove(id, note) {
+    leaveRow(id)
+    removeWithUndo(note ? Model.removeNote(tasksData, id) : Model.removeTask(tasksData, id))
+  }
+
+  function removeGroup() {
+    var id = page
+    var amount = Model.tally(tasksData, id).total
+    go("all")
+    removeWithUndo(Model.removeGroup(tasksData, id))
+    undoTasks = amount
+  }
+
+  function undo() {
+    if (canUndo) store.apply(undoBefore)
+    undoAfter = null
+    undoBefore = null
+  }
+
+  function edit(id) {
+    pickingId = ""
+    editingId = id
+  }
+
+  function stopEditing() {
+    editingId = ""
+    refocus()
+  }
+
+  function saveEdit(id, text, note) {
+    stopEditing()
+    store.apply(note ? Model.editNote(tasksData, id, text) : Model.editTask(tasksData, id, text))
+  }
+
+  function copy(text) { Quickshell.clipboardText = text }
+
+  // ---- keyboard cursor
+
+  function rows() {
+    if (notes) return tasksData.notes
+    var out = []
+    sections.forEach(function(s) { out = out.concat(s.tasks) })
+    return out
+  }
+
+  function moveCursor(step) {
+    var list = rows()
+    var at = list.findIndex(function(t) { return t.id === cursorId })
+    var next = at + step
+    if (next < 0) return focusInput()
+    if (next >= list.length) return
+    cursorId = list[next].id
+    keys.forceActiveFocus()
+  }
+
+  function reveal(row) {
+    var y = row.mapToItem(list, 0, 0).y
+    if (y < flick.contentY) flick.contentY = y
+    else if (y + row.height > flick.contentY + flick.height) flick.contentY = y + row.height - flick.height
+  }
+
+  // ---- dragging a task onto the sidebar
+
+  function dragStart(id, text) {
+    dragId = id
+    ghostText.text = text
+  }
+
+  function dragMove(point) {
+    ghost.x = point.x + Style.space(10)
+    ghost.y = point.y + Style.space(6)
+    dropView = ""
+    for (var i = 0; i < side.children.length; i++) {
+      var child = side.children[i]
+      if (child.view === undefined || !child.visible || child.view === "all" || child.view === "notes") continue
+      var p = side.mapFromItem(root, point.x, point.y)
+      if (p.x >= 0 && p.x <= side.width && p.y >= child.y && p.y < child.y + child.height) dropView = child.view
+    }
+  }
+
+  function dragEnd() {
+    var id = dragId
+    var to = dropView
+    dragId = ""
+    dropView = ""
+    if (id && to) moveTask(id, to === "none" ? "" : to)
+  }
+
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.shown && root.store.timerRunning
+    onTriggered: root.now = Date.now()
+  }
+
+  Timer {
+    id: undoTimer
+    interval: 15000
+    onTriggered: {
+      root.undoAfter = null
+      root.undoBefore = null
+    }
+  }
+
+  // Keys that reach here from the input, or while the cursor is on a row.
+  Keys.onPressed: function(event) {
+    if (event.key === Qt.Key_Escape) root.closeRequested()
+    else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier)) root.goNext(-1)
+    else if (event.key === Qt.Key_Tab) root.goNext(1)
+    else if (event.modifiers & Qt.ControlModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_3 && !root.notes) root.show(Model.STATUSES[event.key - Qt.Key_1])
+    else if (event.key === Qt.Key_Z && event.modifiers & Qt.ControlModifier && root.canUndo) root.undo()
+    else return
+    event.accepted = true
+  }
+
+  Item {
+    id: keys
+    Keys.onPressed: function(event) {
+      var id = root.cursorId
+      event.accepted = true
+      if (event.key === Qt.Key_Left) root.showNext(LayoutMirroring.enabled ? 1 : -1)
+      else if (event.key === Qt.Key_Right) root.showNext(LayoutMirroring.enabled ? -1 : 1)
+      else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) root.moveCursor(1)
+      else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) root.moveCursor(-1)
+      else if (event.key === Qt.Key_E) root.edit(id)
+      else if (event.key === Qt.Key_Delete) root.remove(id, root.notes)
+      else if (!root.notes && event.key === Qt.Key_Space) root.toggleDone(id)
+      else if (!root.notes && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) root.toggleTimer(id)
+      else if (!root.notes && event.key === Qt.Key_M) root.pickingId = root.pickingId === id ? "" : id
+      else event.accepted = false
+    }
+  }
+
+  // ---- sidebar
+
+  Item {
+    id: sidebar
+    anchors.left: parent.left
+    anchors.top: parent.top
+    anchors.bottom: footer.top
+    width: Style.space(176)
+
+    Flickable {
+      anchors.fill: parent
+      anchors.bottomMargin: notesItem.height + Style.space(8)
+      contentHeight: side.height
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+
+      Column {
+        id: side
+        width: parent.width
+        spacing: Style.space(2)
+
+        SideItem {
+          view: "all"
+          width: side.width
+          label: root.strings.t("view.all")
+          amount: Model.tally(root.tasksData, "all").open
+          selected: root.page === view
+          onChosen: root.go(view)
+        }
+
+        Item { width: 1; height: Style.space(8) }
+
+        Repeater {
+          model: root.tasksData.groups
+
+          SideItem {
+            required property var modelData
+            view: modelData.id
+            width: side.width
+            label: modelData.name
+            swatch: root.tint(modelData.id)
+            amount: Model.tally(root.tasksData, view).open
+            selected: root.page === view
+            dropTarget: root.dropView === view
+            onChosen: root.go(view)
+          }
+        }
+
+        SideItem {
+          view: "none"
+          visible: root.tasksData.groups.length > 0
+          width: side.width
+          label: root.strings.t("view.none")
+          amount: Model.tally(root.tasksData, "none").open
+          selected: root.page === view
+          dropTarget: root.dropView === view
+          onChosen: root.go(view)
+        }
+
+        Ui.Button {
+          visible: !root.namingGroup
+          width: side.width
+          leftAlign: true
+          iconText: "󰐕"
+          text: root.strings.t("group.new")
+          foreground: Util.alpha(root.fg, 0.75)
+          iconSize: Style.font.body
+          onClicked: {
+            root.namingGroup = true
+            groupName.forceActiveFocus()
+          }
+        }
+
+        Ui.TextField {
+          id: groupName
+          visible: root.namingGroup
+          width: side.width
+          maximumLength: 40
+          foreground: root.fg
+          placeholderText: root.strings.t("group.name")
+          onAccepted: {
+            var name = text.trim()
+            text = ""
+            if (name) root.go(root.createGroup(name))
+            else cancel()
+          }
+          function cancel() {
+            text = ""
+            root.namingGroup = false
+            root.focusInput()
+          }
+          Keys.onEscapePressed: cancel()
+        }
+      }
+    }
+
+    SideItem {
+      id: notesItem
+      view: "notes"
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: Style.space(4)
+      width: parent.width
+      label: root.strings.t("view.notes")
+      amount: root.tasksData.notes.length
+      selected: root.notes
+      onChosen: root.go(view)
+    }
+  }
+
+  Rectangle {
+    id: divider
+    anchors.left: sidebar.right
+    anchors.leftMargin: Style.space(12)
+    anchors.top: parent.top
+    anchors.bottom: footer.top
+    anchors.bottomMargin: Style.space(4)
+    width: 1
+    color: Util.alpha(root.fg, 0.12)
+  }
+
+  // ---- the chosen group
+
+  Item {
+    id: main
+    anchors.left: divider.right
+    anchors.leftMargin: Style.space(16)
+    anchors.right: parent.right
+    anchors.top: parent.top
+    anchors.bottom: footer.top
+
+    Item {
+      id: head
+      width: parent.width
+      height: Style.space(34)
+
+      HoverHandler { id: headHover }
+
+      Text {
+        id: heading
+        visible: !root.renaming
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(implicitWidth, parent.width - summary.width - groupActions.width - Style.space(20))
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: root.group ? root.group.name : root.strings.t("view." + root.page)
+        color: root.pageTint
+        font.family: Style.font.family
+        font.pixelSize: Style.font.title
+        font.bold: true
+      }
+
+      Row {
+        id: groupActions
+        visible: root.group !== null && !root.renaming
+        opacity: headHover.hovered ? 1 : 0.4
+        anchors.left: heading.right
+        anchors.leftMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(2)
+
+        Ui.PanelActionButton {
+          iconText: "󰏫"
+          tooltipText: root.strings.t("group.rename")
+          foreground: root.fg
+          onClicked: {
+            root.renaming = true
+            rename.text = root.group.name
+            rename.forceActiveFocus()
+            rename.selectAll()
+          }
+        }
+        Ui.PanelActionButton {
+          iconText: "󰅖"
+          tooltipText: root.strings.t("group.delete")
+          foreground: root.fg
+          hoverColor: Commons.Color.urgent
+          onClicked: root.removeGroup()
+        }
+      }
+
+      Ui.TextField {
+        id: rename
+        visible: root.renaming
+        anchors.left: parent.left
+        anchors.right: summary.left
+        anchors.rightMargin: Style.space(12)
+        anchors.verticalCenter: parent.verticalCenter
+        maximumLength: 40
+        foreground: root.fg
+        function finish() {
+          root.renaming = false
+          root.focusInput()
+        }
+        onAccepted: {
+          root.store.apply(Model.renameGroup(root.tasksData, root.page, text))
+          finish()
+        }
+        Keys.onEscapePressed: finish()
+      }
+
+      Text {
+        id: summary
+        visible: root.tally.total > 0
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.strings.t("view.progress").arg(Commons.I18n.formatNumber(root.tally.done, 0)).arg(Commons.I18n.formatNumber(root.tally.total, 0))
+        color: Util.alpha(root.fg, 0.6)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
+      }
+    }
+
+    // How much of the group is done.
+    Rectangle {
+      id: track
+      anchors.top: head.bottom
+      anchors.topMargin: Style.space(4)
+      width: parent.width
+      height: Math.max(2, Style.space(2))
+      color: Util.alpha(root.fg, 0.12)
+
+      Rectangle {
+        anchors.left: parent.left
+        height: parent.height
+        width: root.tally.total > 0 ? parent.width * root.tally.done / root.tally.total : 0
+        color: root.pageTint
+        Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+      }
+    }
+
+    Text {
+      id: broken
+      visible: root.store.broken
+      anchors.top: track.bottom
+      anchors.topMargin: visible ? Style.space(8) : 0
+      height: visible ? implicitHeight : 0
+      width: parent.width
+      textFormat: Text.PlainText
+      wrapMode: Text.Wrap
+      text: root.strings.t("error.file").arg(root.store.path)
+      color: Commons.Color.urgent
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    Rectangle {
+      id: inputBox
+      anchors.top: broken.bottom
+      anchors.topMargin: Style.space(12)
+      width: parent.width
+      height: Math.min(input.implicitHeight, Style.space(110))
+      radius: Style.cornerRadius
+      color: Util.alpha(root.pageTint, input.activeFocus ? 0.12 : 0.07)
+      clip: true
+
+      QQC.TextArea {
+        id: input
+        width: parent.width
+        wrapMode: TextEdit.Wrap
+        textFormat: TextEdit.PlainText
+        placeholderText: root.notes ? root.strings.t("input.note")
+          : (root.group ? root.strings.t("input.in").arg(root.group.name) : root.strings.t("input.task"))
+        placeholderTextColor: Util.alpha(root.fg, 0.5)
+        color: root.fg
+        selectionColor: Util.alpha(root.accent, 0.4)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+        background: null
+        padding: Style.space(10)
+        onActiveFocusChanged: if (activeFocus) root.cursorId = ""
+        Keys.onPressed: function(event) {
+          if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+            event.accepted = true
+            root.submit(text)
+            text = ""
+          } else if (event.key === Qt.Key_Down && cursorPosition === length) {
+            event.accepted = true
+            root.moveCursor(1)
+          } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            event.accepted = true
+            root.goNext(event.key === Qt.Key_Backtab || event.modifiers & Qt.ShiftModifier ? -1 : 1)
+          }
+        }
+      }
+    }
+
+    Row {
+      id: tabs
+      visible: !root.notes
+      anchors.top: inputBox.bottom
+      anchors.topMargin: visible ? Style.space(8) : 0
+      width: parent.width
+      height: visible ? implicitHeight : 0
+      spacing: Style.space(4)
+
+      Repeater {
+        model: Model.STATUSES
+
+        Rectangle {
+          id: tab
+          required property string modelData
+          readonly property bool selected: root.status === modelData
+          width: (tabs.width - tabs.spacing * 2) / 3
+          height: Style.space(30)
+          radius: Style.cornerRadius
+          color: Util.alpha(selected ? root.pageTint : root.fg, selected ? 0.24 : (tabMouse.containsMouse ? 0.06 : 0))
+
+          Text {
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            color: tab.selected ? root.pageTint : Util.alpha(root.fg, 0.65)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+            font.bold: tab.selected
+            text: root.strings.t("status." + tab.modelData) + " " + Commons.I18n.formatNumber(Model.tasksIn(root.tasksData, root.page === "notes" ? "all" : root.page, tab.modelData).length, 0)
+          }
+
+          MouseArea {
+            id: tabMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.show(tab.modelData)
+          }
+        }
+      }
+    }
+
+    Flickable {
+      id: flick
+      anchors.top: tabs.bottom
+      anchors.topMargin: Style.space(8)
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: Style.space(4)
+      width: parent.width
+      contentHeight: list.height
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      acceptedButtons: Qt.NoButton // the wheel scrolls; dragging moves tasks
+      QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+
+      Column {
+        id: list
+        width: flick.width
+        spacing: Style.space(2)
+
+        Repeater {
+          model: root.sections
+
+          Column {
+            id: section
+            required property var modelData
+            required property int index
+            width: list.width
+            spacing: Style.space(2)
+
+            Text {
+              visible: root.page === "all" && root.tasksData.groups.length > 0
+              leftPadding: Style.space(10)
+              topPadding: section.index > 0 ? Style.space(14) : Style.space(6)
+              bottomPadding: Style.space(4)
+              width: parent.width
+              elide: Text.ElideRight
+              textFormat: Text.PlainText
+              text: section.modelData.name || root.strings.t("view.none")
+              color: root.tint(section.modelData.id)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+              font.bold: true
+            }
+
+            Repeater {
+              model: section.modelData.tasks
+
+              ItemRow {
+                required property var modelData
+                width: section.width
+                item: modelData
+                view: root
+              }
+            }
+          }
+        }
+
+        Repeater {
+          model: root.notes ? root.tasksData.notes : []
+
+          ItemRow {
+            required property var modelData
+            width: list.width
+            item: modelData
+            view: root
+            note: true
+          }
+        }
+
+        Text {
+          visible: root.notes ? root.tasksData.notes.length === 0 : Model.tasksIn(root.tasksData, root.page, root.status).length === 0
+          width: parent.width
+          padding: Style.space(10)
+          wrapMode: Text.Wrap
+          textFormat: Text.PlainText
+          text: root.strings.t(root.notes ? "empty.notes" : "empty." + root.status)
+          color: Util.alpha(root.fg, 0.6)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+        }
+      }
+    }
+  }
+
+  // ---- what's running now, or what was just deleted
+
+  Item {
+    id: footer
+    readonly property bool active: root.canUndo || root.running !== null
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    height: active ? Style.space(48) : 0
+    visible: active
+
+    Rectangle {
+      anchors.fill: parent
+      radius: Style.cornerRadius
+      color: Util.alpha(root.accent, 0.12)
+    }
+
+    Text {
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(10)
+      anchors.right: footerRight.left
+      anchors.rightMargin: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      maximumLineCount: 1
+      text: root.canUndo ? (root.undoTasks < 0 ? root.strings.t("undo.text") : root.strings.tn("undo.group", root.undoTasks).arg(Commons.I18n.formatNumber(root.undoTasks, 0))) : (root.running ? root.running.title : "")
+      color: root.fg
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+    }
+
+    Row {
+      id: footerRight
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(8)
+
+      Ui.Button {
+        visible: root.canUndo
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.strings.t("undo.action")
+        bordered: true
+        foreground: root.fg
+        onClicked: root.undo()
+      }
+      Text {
+        visible: !root.canUndo
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.running ? Model.clock(Model.spent(root.running, root.now)) : ""
+        color: root.accent
+        font.family: Style.font.family
+        font.pixelSize: Style.font.title
+        font.bold: true
+      }
+      Ui.PanelActionButton {
+        visible: !root.canUndo
+        anchors.verticalCenter: parent.verticalCenter
+        iconText: "󰏤"
+        tooltipText: root.strings.t("task.pause")
+        foreground: root.fg
+        onClicked: if (root.running) root.toggleTimer(root.running.id)
+      }
+      Ui.PanelActionButton {
+        visible: !root.canUndo
+        anchors.verticalCenter: parent.verticalCenter
+        iconText: "󰄬"
+        tooltipText: root.strings.t("task.done")
+        foreground: root.fg
+        onClicked: if (root.running) root.toggleDone(root.running.id)
+      }
+    }
+  }
+
+  Rectangle {
+    id: ghost
+    visible: root.dragId !== ""
+    z: 10
+    width: Math.min(ghostText.implicitWidth, Style.space(220)) + Style.space(20)
+    height: Style.space(28)
+    radius: Style.cornerRadius
+    color: Util.alpha(Commons.Color.popups.background, 1)
+    border.width: 1
+    border.color: root.accent
+
+    Text {
+      id: ghostText
+      anchors.fill: parent
+      anchors.margins: Style.space(6)
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      maximumLineCount: 1
+      verticalAlignment: Text.AlignVCenter
+      color: root.fg
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+    }
+  }
+}

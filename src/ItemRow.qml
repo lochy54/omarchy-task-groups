@@ -1,0 +1,220 @@
+import QtQuick
+import QtQuick.Controls as QQC
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui as Ui
+import "Model.js" as Model
+
+// One task or note. Its actions appear over the right edge on hover, or when
+// the keyboard cursor is on it.
+Rectangle {
+  id: root
+
+  required property var item
+  required property var view   // the TasksView
+  property bool note: false
+
+  readonly property var strings: view.strings
+  readonly property color fg: Commons.Color.popups.text
+  readonly property color tint: view.tint(note ? "" : item.groupId)
+  readonly property color accent: Commons.Color.accent
+  readonly property string content: note ? item.text : item.title
+  readonly property bool done: !note && item.status === "done"
+  readonly property bool running: !note && item.timer.isRunning
+  readonly property bool editing: view.editingId === item.id
+  readonly property bool picking: !note && view.pickingId === item.id
+  readonly property bool hasCursor: view.cursorId === item.id
+  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking)
+
+  implicitHeight: line.height + (picker.active ? picker.height + Style.space(10) : 0)
+  radius: Style.cornerRadius
+  color: view.dragId === item.id ? Util.alpha(accent, 0.12)
+    : Util.alpha(tint, hasCursor ? 0.18 : (hot ? 0.1 : 0))
+
+  onHasCursorChanged: if (hasCursor) view.reveal(root)
+
+  HoverHandler { id: hover }
+
+  // Drag a task onto a group in the sidebar.
+  DragHandler {
+    id: drag
+    enabled: !root.note && !root.editing && !root.picking
+    target: null
+    onActiveChanged: active ? root.view.dragStart(root.item.id, root.content) : root.view.dragEnd()
+    onCentroidChanged: if (active) root.view.dragMove(root.mapToItem(root.view, centroid.position))
+  }
+
+  TapHandler {
+    enabled: !root.editing
+    onDoubleTapped: root.view.edit(root.item.id)
+  }
+
+  Item {
+    id: line
+    width: parent.width
+    height: Math.max(Style.space(34), (root.editing ? editor.implicitHeight : title.implicitHeight) + Style.space(14))
+
+    Check {
+      id: check
+      visible: !root.note
+      x: LayoutMirroring.enabled ? parent.width - width - Style.space(6) : Style.space(6)
+      y: Style.space(6)
+      status: root.note ? "todo" : root.item.status
+      running: root.running
+      tint: root.tint
+      tooltip: root.strings.t(root.done ? "task.restore" : "task.done")
+      onClicked: root.view.toggleDone(root.item.id)
+    }
+
+    Text {
+      id: title
+      visible: !root.editing
+      anchors.left: parent.left
+      anchors.leftMargin: root.note ? Style.space(10) : Style.space(36)
+      anchors.right: time.visible ? time.left : parent.right
+      anchors.rightMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      wrapMode: Text.Wrap
+      text: root.content
+      color: Util.alpha(root.fg, root.done ? 0.5 : 1)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+      font.strikeout: root.done
+    }
+
+    Text {
+      id: time
+      visible: !root.note && !root.editing && !root.running && root.item.timeSpentSeconds > 0
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: root.note ? "" : Model.clock(root.item.timeSpentSeconds)
+      color: Util.alpha(root.tint, 0.9)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    QQC.TextArea {
+      id: editor
+      visible: root.editing
+      anchors.left: title.left
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      wrapMode: TextEdit.Wrap
+      textFormat: TextEdit.PlainText
+      color: root.fg
+      selectionColor: Util.alpha(root.accent, 0.4)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+      padding: 0
+      leftPadding: 0
+      background: Rectangle {
+        y: parent.height + Style.space(2)
+        height: 1
+        color: root.accent
+      }
+      function start() {
+        if (!root.editing) return
+        text = root.content
+        forceActiveFocus()
+        cursorPosition = length
+      }
+      onVisibleChanged: start()
+      Component.onCompleted: start()
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Escape) {
+          event.accepted = true
+          root.view.stopEditing()
+        } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+          event.accepted = true
+          root.view.saveEdit(root.item.id, text, root.note)
+        }
+      }
+    }
+
+    Rectangle {
+      visible: root.hot
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(4)
+      anchors.verticalCenter: parent.verticalCenter
+      width: actions.width + Style.space(4)
+      height: actions.height + Style.space(2)
+      radius: Style.cornerRadius
+      color: Qt.tint(Util.alpha(Commons.Color.popups.background, 1), Util.alpha(root.tint, root.hasCursor ? 0.18 : 0.1))
+
+      Row {
+        id: actions
+        anchors.centerIn: parent
+        spacing: Style.space(2)
+
+        Ui.PanelActionButton {
+          visible: !root.note && !root.done
+          iconText: root.running ? "󰏤" : "󰐊"
+          tooltipText: root.strings.t(root.running ? "task.pause" : "task.start")
+          foreground: root.running ? root.accent : root.fg
+          hoverColor: root.accent
+          onClicked: root.view.toggleTimer(root.item.id)
+        }
+        Ui.PanelActionButton {
+          visible: !root.note && root.item.status === "in_progress"
+          iconText: "󰕌"
+          tooltipText: root.strings.t("task.reset")
+          foreground: root.fg
+          onClicked: root.view.resetTask(root.item.id)
+        }
+        Ui.PanelActionButton {
+          visible: !root.note
+          iconText: "󰉋"
+          tooltipText: root.strings.t("task.group")
+          foreground: root.picking ? root.accent : root.fg
+          onClicked: root.view.pickingId = root.picking ? "" : root.item.id
+        }
+        Ui.PanelActionButton {
+          visible: root.note
+          iconText: "󰆏"
+          tooltipText: root.strings.t("item.copy")
+          foreground: root.fg
+          onClicked: root.view.copy(root.content)
+        }
+        Ui.PanelActionButton {
+          iconText: "󰏫"
+          tooltipText: root.strings.t("item.edit")
+          foreground: root.fg
+          onClicked: root.view.edit(root.item.id)
+        }
+        Ui.PanelActionButton {
+          iconText: "󰅖"
+          tooltipText: root.strings.t("item.delete")
+          foreground: root.fg
+          hoverColor: Commons.Color.urgent
+          onClicked: root.view.remove(root.item.id, root.note)
+        }
+      }
+    }
+  }
+
+  Loader {
+    id: picker
+    active: root.picking
+    anchors.top: line.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: Style.space(36)
+    anchors.rightMargin: Style.space(10)
+    sourceComponent: GroupPicker {
+      groups: root.view.tasksData.groups
+      strings: root.strings
+      current: root.item.groupId
+      onPicked: function(groupId) { root.view.moveTask(root.item.id, groupId) }
+      onCreated: function(name) {
+        // Creating the group rebuilds the list, and this row with it.
+        var view = root.view
+        var id = root.item.id
+        view.moveTask(id, view.createGroup(name))
+      }
+    }
+  }
+}
