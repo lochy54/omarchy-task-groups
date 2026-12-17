@@ -10,9 +10,12 @@ Item {
   visible: false
 
   property var data_: Model.empty()
+  property var base_: Model.empty()
   property bool ready: false
   property bool broken: false
   property string lastText: ""
+
+  function serialize(data) { return JSON.stringify(data, null, 2) + "\n" }
 
   readonly property bool timerRunning: Model.runningTask(data_) !== null
   readonly property string dir: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/omarchy-task-groups"
@@ -21,7 +24,7 @@ Item {
   function apply(next) {
     if (!ready || broken || next === data_) return
     data_ = next
-    lastText = JSON.stringify(next, null, 2) + "\n"
+    lastText = serialize(next)
     file.setText(lastText)
   }
 
@@ -42,12 +45,22 @@ Item {
     onLoaded: {
       var text = file.text()
       root.ready = true
-      if (text === root.lastText) return
       var parsed = Model.parse(text)
       root.broken = parsed === null
       if (parsed) {
-        root.lastText = text
-        root.data_ = parsed
+        if (text === root.lastText) {
+          root.base_ = parsed
+          return
+        }
+        var merged = Model.merge(root.base_, root.data_, parsed)
+        root.base_ = parsed
+        root.data_ = merged
+        if (JSON.stringify(merged) !== JSON.stringify(parsed)) {
+          root.lastText = root.serialize(merged)
+          file.setText(root.lastText)
+        } else {
+          root.lastText = text
+        }
       }
     }
     onLoadFailed: root.broken = path !== ""

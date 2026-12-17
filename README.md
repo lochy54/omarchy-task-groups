@@ -42,6 +42,7 @@ None beyond Omarchy 4.5 or newer.
 ## Data and privacy
 
 Everything is stored in `~/.local/share/omarchy-task-groups/tasks.json`. The plugin makes no network requests.
+Multiple bar instances reconcile concurrent changes to this shared file.
 
 ## Remove
 

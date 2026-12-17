@@ -46,6 +46,72 @@ function parse(text) {
   return data
 }
 
+function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }
+
+function mergeValue(base, local, remote) {
+  if (same(base, local)) return remote
+  if (same(base, remote)) return local
+  if (local && remote && typeof local === "object" && typeof remote === "object" &&
+      !Array.isArray(local) && !Array.isArray(remote)) {
+    var merged = {}
+    var keys = {}
+    Object.keys(base || {}).forEach(function(k) { keys[k] = true })
+    Object.keys(local).forEach(function(k) { keys[k] = true })
+    Object.keys(remote).forEach(function(k) { keys[k] = true })
+    Object.keys(keys).forEach(function(k) {
+      var value = mergeValue(base && base[k], local[k], remote[k])
+      if (value !== undefined) merged[k] = value
+    })
+    return merged
+  }
+  return local
+}
+
+function mergeEntities(base, local, remote) {
+  var before = {}, ours = {}, theirs = {}, merged = {}, result = [], seen = {}
+  ;(base || []).forEach(function(x) { before[x.id] = x })
+  ;(local || []).forEach(function(x) { ours[x.id] = x })
+  ;(remote || []).forEach(function(x) { theirs[x.id] = x })
+
+  Object.keys(before).concat(Object.keys(ours), Object.keys(theirs)).forEach(function(id) {
+    if (merged[id] !== undefined || Object.prototype.hasOwnProperty.call(merged, id)) return
+    var value = mergeValue(before[id], ours[id], theirs[id])
+    if (value !== undefined) merged[id] = value
+  })
+
+  function append(list) {
+    ;(list || []).forEach(function(x) {
+      if (!seen[x.id] && Object.prototype.hasOwnProperty.call(merged, x.id)) {
+        seen[x.id] = true
+        result.push(merged[x.id])
+      }
+    })
+  }
+  append(remote)
+  append(local)
+  return result
+}
+
+// Rebase one store's unobserved edits onto the newest file contents.
+function merge(base, local, remote) {
+  var result = mergeValue(base, local, remote)
+  result.groups = mergeEntities(base.groups, local.groups, remote.groups)
+  result.tasks = mergeEntities(base.tasks, local.tasks, remote.tasks)
+  result.notes = mergeEntities(base.notes, local.notes, remote.notes)
+
+  var running = result.tasks.filter(function(t) { return t.timer.isRunning })
+  running.sort(function(a, b) {
+    var aStart = Date.parse(a.timer.lastStartedAt) || 0
+    var bStart = Date.parse(b.timer.lastStartedAt) || 0
+    return bStart - aStart || String(a.id).localeCompare(String(b.id))
+  })
+  if (running.length > 1) {
+    var stopAt = Date.parse(running[0].timer.lastStartedAt) || 0
+    running.slice(1).forEach(function(t) { stop(t, stopAt) })
+  }
+  return result
+}
+
 function change(data, fn) {
   var copy = JSON.parse(JSON.stringify(data))
   fn(copy)

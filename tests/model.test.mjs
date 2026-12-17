@@ -74,6 +74,31 @@ test("unreadable files are refused, odd ones repaired", () => {
   assert.equal(M.runningTask(d), null)
 })
 
+test("concurrent stores preserve disjoint edits and merge fields", () => {
+  const base = sample()
+  const local = M.editTask(base, "t1", "renamed")
+  const remote = M.addNote(base, "from another bar", "n1", T)
+  const merged = M.merge(base, local, remote)
+  assert.equal(M.find(merged.tasks, "t1").title, "renamed")
+  assert.equal(merged.notes[0].text, "from another bar")
+
+  const remoteTask = M.toggleTimer(base, "t1", T)
+  const localTask = M.editTask(base, "t1", "also renamed")
+  const mergedTask = M.merge(base, localTask, remoteTask)
+  assert.equal(M.find(mergedTask.tasks, "t1").title, "also renamed")
+  assert.equal(M.find(mergedTask.tasks, "t1").timer.isRunning, true)
+})
+
+test("concurrent timer starts retain only the latest timer", () => {
+  const base = sample()
+  const local = M.toggleTimer(base, "t1", T)
+  const remote = M.toggleTimer(base, "t2", T + 5000)
+  const merged = M.merge(base, local, remote)
+  assert.equal(M.find(merged.tasks, "t1").timer.isRunning, false)
+  assert.equal(M.find(merged.tasks, "t1").timeSpentSeconds, 5)
+  assert.equal(M.find(merged.tasks, "t2").timer.isRunning, true)
+})
+
 test("markup stays literal text", () => {
   const evil = '<img src="https://example.invalid/t">'
   assert.equal(M.addTask(M.empty(), evil, "", "t", T).tasks[0].title, evil)
