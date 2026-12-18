@@ -74,6 +74,39 @@ test("unreadable files are refused, odd ones repaired", () => {
   assert.equal(M.runningTask(d), null)
 })
 
+test("files are validated: ids, times, slots, timers", () => {
+  const long = "x".repeat(65)
+  const d = M.parse(JSON.stringify({
+    groups: [{ id: "g", name: "A", slot: 1e9 }, { id: "g", name: "B" }, { id: {}, name: "C" }],
+    tasks: [
+      { id: "a", title: "one", status: "in_progress", timer: { isRunning: true, lastStartedAt: "2026-01-01T00:00:00Z" } },
+      { id: "a", title: "dup" },
+      { id: long, title: "long id" },
+      { id: "b", title: "two", status: "in_progress", createdAt: "nope", timeSpentSeconds: -5, timer: { isRunning: true, lastStartedAt: "2026-01-02T00:00:00Z" } },
+      { id: "c", title: "three", timer: { isRunning: true, lastStartedAt: "garbage" }, timeSpentSeconds: 1e30 }
+    ],
+    notes: [{ id: 5, text: "n", createdAt: 12 }]
+  }))
+  assert.deepEqual(plain(d.groups).map(g => [g.id, g.slot]), [["g", 0]])
+  assert.deepEqual(plain(d.tasks).map(t => t.id), ["a", "b", "c"])
+  assert.equal(M.find(d.tasks, "b").createdAt, null)
+  assert.equal(M.find(d.tasks, "b").timeSpentSeconds, 0)
+  assert.equal(M.find(d.tasks, "c").timer.isRunning, false)
+  assert.equal(M.find(d.tasks, "c").timeSpentSeconds, M.MAX_SECONDS)
+  assert.equal(M.runningTask(d).id, "b")
+  assert.equal(M.find(d.tasks, "a").timeSpentSeconds, 86400)
+  assert.equal(d.notes[0].id, "5")
+  assert.equal(d.notes[0].createdAt, null)
+})
+
+test("limits: byte length and record counts", () => {
+  assert.equal(M.byteLength("aé€😀"), 1 + 2 + 3 + 4)
+  assert.ok(M.fits(sample()))
+  let d = M.empty()
+  for (let i = 0; i <= M.MAX_NOTES; i++) d.notes.push({ id: "n" + i, text: "x" })
+  assert.equal(M.fits(d), false)
+})
+
 test("concurrent stores preserve disjoint edits and merge fields", () => {
   const base = sample()
   const local = M.editTask(base, "t1", "renamed")
@@ -181,6 +214,12 @@ test("groups keep their colour slot", () => {
   assert.deepEqual(plain(d.groups).map(g => g.slot), [0, 1])
   d = M.addGroup(M.removeGroup(d, "a"), "C", "c")
   assert.deepEqual(plain(d.groups).map(g => [g.id, g.slot]), [["b", 1], ["c", 0]])
+})
+
+test("long lists are shown a page at a time", () => {
+  const sections = [{ id: "a", name: "A", tasks: [1, 2, 3] }, { id: "b", name: "B", tasks: [4, 5] }, { id: "c", name: "C", tasks: [6] }]
+  assert.deepEqual(plain(M.capSections(sections, 4)), { sections: [{ id: "a", name: "A", tasks: [1, 2, 3] }, { id: "b", name: "B", tasks: [4] }], hidden: 2 })
+  assert.equal(M.capSections(sections, 10).hidden, 0)
 })
 
 test("clock", () => {

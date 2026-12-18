@@ -7,10 +7,13 @@ import "Model.js" as Model
 //
 // The plugin's service holds one Store that every monitor's bar shares. A bar
 // that can't reach the service (a replacement bar) makes a Store of its own.
-// Either way every save is a read-modify-write under an exclusive lock: read
-// the file as it is now, fold this Store's unsaved edits into it, write the
-// result, release. No writer can replace a version of the file it hasn't read,
-// so one Store's save never discards another's.
+//
+// Every sync holds an exclusive lock from start to finish: a helper process
+// takes the lock and sends the file over (only if it is under Model.MAX_BYTES),
+// the Store folds its unsaved edits into what it got, writes the result, and
+// releases the lock once the write has succeeded or failed. So no writer
+// replaces a version of the file it hasn't read, the shell's thread never
+// blocks on the disk, and a failed write keeps the edits for the next try.
 Item {
   id: root
   visible: false
@@ -18,64 +21,104 @@ Item {
   property var data_: Model.empty()  // the file plus this Store's unsaved edits
   property var base_: Model.empty()  // the file as last read
   property bool ready: false
-  property bool broken: false
   property bool dirty: false         // data_ holds edits the file doesn't
+  property bool full: false          // the last edit was refused: past the limits
+  // "" | "unreadable" | "large": the file is left alone, and edits are refused
+  // | "save": the last write failed; edits are kept and retried
+  property string problem: ""
   property string lastText: ""
 
+  property bool wanted: false        // a sync is due
+  property var writing: null         // data_ as it was when the write began
+  property string written: ""
+
+  readonly property bool readOnly: problem === "unreadable" || problem === "large"
+  readonly property bool broken: readOnly
   readonly property bool timerRunning: Model.runningTask(data_) !== null
   readonly property string dir: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/omarchy-task-groups"
   readonly property string path: dir + "/tasks.json"
   readonly property string lockPath: dir + "/tasks.lock"
 
-  function serialize(data) { return JSON.stringify(data, null, 2) + "\n" }
-
   function apply(next) {
-    if (!ready || broken || next === data_) return
+    if (!ready || readOnly || next === data_) return false
+    if (!Model.fits(next) || Model.byteLength(Model.serialize(next)) > Model.MAX_BYTES) {
+      full = true
+      return false
+    }
+    full = false
     data_ = next
     dirty = true
-    save()
+    sync()
+    return true
   }
 
-  function save() {
-    if (dirty && ready && !broken && !locker.running) locker.running = true
+  // Asks for a sync; one waiting out a retry happens when the wait is over.
+  function sync() {
+    wanted = true
+    if (!retry.running) start()
   }
 
-  // Takes in the file's current text. Unsaved edits are rebased onto it, so
-  // what's shown is always the file plus this Store's own changes.
+  function start() {
+    if (disk.path !== "" && !locker.running) locker.running = true
+  }
+
+  // Takes in the file's text: unsaved edits are rebased onto it, so what's
+  // shown is always the file plus this Store's own changes.
   function absorb(text) {
     var parsed = Model.parse(text)
-    broken = parsed === null
-    if (!parsed) return false
+    if (!parsed) return "unreadable"
+    if (!Model.fits(parsed)) return "large"
     lastText = text
     var shown = dirty ? Model.merge(base_, data_, parsed) : parsed
     base_ = parsed
     // Unchanged data keeps its identity, which the undo bar depends on.
     if (!Model.same(shown, data_)) data_ = shown
-    return true
+    return ""
   }
 
-  function refresh() {
-    disk.reload()
-    var text = disk.text()
-    if (ready && text === lastText) return
-    absorb(text)
+  // Called with the lock held. reply is "large", "missing", or "ok" then a
+  // newline and the file's text.
+  function received(reply) {
+    if (!locker.running || writing !== null) return
+    wanted = false
+    var newline = reply.indexOf("\n")
+    var status = newline < 0 ? reply : reply.slice(0, newline)
+    var text = newline < 0 ? "" : reply.slice(newline + 1)
+    var found = status === "ok" ? (text === lastText && ready ? "" : absorb(text))
+      : status === "large" ? "large" : "unreadable"
     ready = true
-    save()
+    if (found !== "" || problem !== "save") problem = found
+    if (readOnly || !dirty) return release()
+
+    var out = Model.serialize(data_)
+    if (out === text) {
+      dirty = false
+      return release()
+    }
+    writing = data_
+    written = out
+    // A FileView that failed a write ignores the same text set again, so
+    // each write gets its own.
+    var writer = writerComponent.createObject(root, { path: root.path })
+    writer.saved.connect(function() { writer.destroy(); root.wrote(true) })
+    writer.saveFailed.connect(function() { writer.destroy(); root.wrote(false) })
+    writer.setText(out)
   }
 
-  // Runs while this Store holds the lock.
-  function commit() {
-    disk.reload()
-    var text = disk.text()
-    if (absorb(text) && dirty) {
-      var out = serialize(data_)
-      if (out !== text) {
-        lastText = out
-        disk.setText(out)
-      }
-      base_ = Model.parse(out)
-      dirty = false
+  function wrote(ok) {
+    if (ok) {
+      lastText = written
+      base_ = Model.parse(written)
+      if (data_ === writing) dirty = false
+      if (problem === "save") problem = ""
+    } else {
+      problem = "save"
+      retry.start()
     }
+    release()
+  }
+
+  function release() {
     locker.write("\n")
   }
 
@@ -86,40 +129,56 @@ Item {
     command: ["sh", "-c", "umask 077; mkdir -p \"$1\"; set -C; [ -e \"$1/tasks.json\" ] || echo '{}' > \"$1/tasks.json\"", "sh", root.dir]
     onExited: {
       disk.path = root.path
-      root.refresh()
+      root.sync()
     }
   }
 
-  // Holds the lock from its first line of output until it reads a line from
-  // us. flock waits up to 10 seconds; if it gives up, the save is retried.
+  // Holds the lock from when it sends the file until it reads a line back.
+  // flock waits up to 10 seconds; if it gives up, the sync is retried. With -o
+  // only flock itself holds the lock, so it goes the moment flock does.
   Process {
     id: locker
-    command: ["flock", "-w", "10", root.lockPath, "sh", "-c", "echo locked; read _"]
+    command: ["flock", "-o", "-w", "10", root.lockPath, "sh", "-c",
+      "if ! size=$(wc -c < \"$1\" 2>/dev/null); then printf 'missing\\036'\n" +
+      "elif [ \"$size\" -gt \"$2\" ]; then printf 'large\\036'\n" +
+      "else printf 'ok\\n'; cat \"$1\"; printf '\\036'; fi\n" +
+      "read -r _",
+      "sh", root.path, String(Model.MAX_BYTES)]
     stdinEnabled: true
-    stdout: SplitParser { onRead: root.commit() }
+    stdout: SplitParser {
+      splitMarker: "\u001e"
+      onRead: function(reply) { root.received(reply) }
+    }
     onExited: function(exitCode) {
-      if (!root.dirty) return
-      if (exitCode === 0) root.save()
-      else retry.start()
+      root.writing = null
+      if (exitCode !== 0) retry.start()
+      else if (root.wanted || (root.dirty && !root.readOnly)) root.sync()
     }
   }
 
+  // After a failed write or a lock that never came, wait before trying again.
   Timer {
     id: retry
-    interval: 1000
-    onTriggered: root.save()
+    interval: 5000
+    onTriggered: root.start()
   }
 
-  // Every read and write is synchronous, so a read never sees a file older
-  // than one this Store has just written, and commit() runs start to finish
-  // while the lock is held.
+  Component {
+    id: writerComponent
+    FileView {
+      preload: false
+      atomicWrites: true
+      printErrors: false
+    }
+  }
+
+  // Tells the Store when the file changes. Every read goes through the
+  // locker, off the shell's thread.
   FileView {
     id: disk
-    blockAllReads: true
-    blockWrites: true
-    atomicWrites: true
+    preload: false
     watchChanges: true
     printErrors: false
-    onFileChanged: root.refresh()
+    onFileChanged: root.sync()
   }
 }

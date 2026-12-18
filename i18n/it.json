@@ -24,6 +24,9 @@
   "undo.action": "Annulla",
   "empty.notes": "Scrivi sopra per aggiungere una nota.",
   "error.file": "Il file delle attività non è leggibile, quindi non verrà salvato nulla: %1",
+  "error.large": "Il file delle attività supera 1 MB o contiene più di 50 gruppi, 2.000 attività o 500 note, quindi non viene caricato né modificato: %1",
+  "error.save": "Impossibile salvare in %1. Le modifiche restano e il salvataggio viene ritentato.",
+  "error.full": "Il file delle attività è pieno: contiene al massimo 50 gruppi, 2.000 attività e 500 note, fino a 1 MB. Eliminane qualcuno per aggiungerne altri.",
   "empty.todo": "Niente da fare qui. Scrivi sopra per aggiungere un'attività.",
   "status.todo": "Da fare",
   "status.in_progress": "In corso",
@@ -34,5 +37,9 @@
   "undo.group": {
     "one": "Gruppo eliminato con %1 attività",
     "other": "Gruppo eliminato con %1 attività"
+  },
+  "list.more": {
+    "one": "Mostra ancora %1",
+    "other": "Mostra altri %1"
   }
 }

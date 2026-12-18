@@ -24,6 +24,9 @@
   "undo.action": "Undo",
   "empty.notes": "Type above to add a note.",
   "error.file": "The task file can't be read, so nothing will be saved: %1",
+  "error.large": "The task file is over 1 MB or holds more than 50 groups, 2,000 tasks or 500 notes, so it isn't loaded or changed: %1",
+  "error.save": "Couldn't save to %1. Your changes are kept and saving is retried.",
+  "error.full": "The task file is full: it holds at most 50 groups, 2,000 tasks and 500 notes, up to 1 MB. Delete some to add more.",
   "empty.todo": "Nothing to do here. Type above to add a task.",
   "status.todo": "To do",
   "status.in_progress": "In progress",
@@ -34,5 +37,9 @@
   "undo.group": {
     "one": "Group deleted with %1 task",
     "other": "Group deleted with %1 tasks"
+  },
+  "list.more": {
+    "one": "Show %1 more",
+    "other": "Show %1 more"
   }
 }

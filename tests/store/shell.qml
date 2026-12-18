@@ -1,26 +1,45 @@
-// Three Stores on one file, as three bars without the shared service would
-// be, saving over each other. Run in a graphical session:
-//   tests/store/run.sh
-// It prints PASS or FAIL and exits.
+// Runs the plugin's Store in Quickshell. tests/store/run.sh starts it once per
+// scenario, on a scratch data directory; it prints PASS or FAIL and exits.
+//   race   three Stores on one file, as three bars without the shared service
+//          would be, saving over each other
+//   fail   a write that fails is kept and retried, not dropped
+//   large  a file past the limits is neither loaded nor written
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import "Model.js" as Model
 
 ShellRoot {
   id: shell
+  readonly property string scenario: Quickshell.env("TG_SCENARIO")
+  readonly property var stores: [a, b, c]
   property int n: 0
   readonly property int edits: 120
-  readonly property var stores: [a, b, c]
+
   Store { id: a }
   Store { id: b }
   Store { id: c }
 
-  // Each tick, one Store adds a task; some ticks also add a note, start a
-  // timer, or delete an older task.
+  function finish(ok, lines) {
+    lines.forEach(function(l) { console.log(l) })
+    console.log(ok ? "PASS" : "FAIL")
+    Qt.exit(ok ? 0 : 1)
+  }
+
+  function fileText() {
+    disk.reload()
+    return disk.text()
+  }
+
+  FileView { id: disk; path: a.path; blockAllReads: true; printErrors: false }
+  Process { id: sh }
+
+  // ---- race: each tick one Store adds a task; some ticks also add a note,
+  // start a timer, or delete an older task.
   Timer {
     interval: 5
     repeat: true
-    running: a.ready && b.ready && c.ready
+    running: shell.scenario === "race" && a.ready && b.ready && c.ready
     onTriggered: {
       var s = shell.stores[shell.n % 3]
       var i = shell.n
@@ -28,28 +47,79 @@ ShellRoot {
       if (i % 4 === 0) s.apply(Model.addNote(s.data_, "note " + i, "n" + i, Date.now()))
       if (i % 7 === 3) s.apply(Model.toggleTimer(s.data_, "t" + (i - 1), Date.now()))
       if (i % 10 === 9) s.apply(Model.removeTask(s.data_, "t" + (i - 9)))
-      if (++shell.n === shell.edits) { stop(); settle.start() }
+      if (++shell.n === shell.edits) { stop(); raceDone.start() }
     }
   }
 
   Timer {
-    id: settle
+    id: raceDone
     interval: 4000
     onTriggered: {
       var want = []
       for (var i = 0; i < shell.edits; i++) if (i % 10 !== 0) want.push("t" + i)
-      var ok = true
+      var file = Model.parse(shell.fileText())
+      var ok = true, lines = []
       shell.stores.forEach(function(s, k) {
         var ids = s.data_.tasks.map(function(t) { return t.id }).sort()
         var running = s.data_.tasks.filter(function(t) { return t.timer.isRunning }).length
-        var good = !s.dirty && !s.broken && JSON.stringify(ids) === JSON.stringify(want.slice().sort())
-          && s.data_.notes.length === shell.edits / 4 && running <= 1
-          && Model.same(s.data_, Model.parse(s.lastText))
-        console.log("store " + k + ": " + ids.length + " tasks, " + s.data_.notes.length + " notes, " + running + " timer running" + (good ? "" : "  <- wrong"))
+        var good = !s.dirty && s.problem === "" && JSON.stringify(ids) === JSON.stringify(want.slice().sort())
+          && s.data_.notes.length === shell.edits / 4 && running <= 1 && Model.same(s.data_, file)
+        lines.push("store " + k + ": " + ids.length + " tasks, " + s.data_.notes.length + " notes, " + running + " timer running" + (good ? "" : "  <- wrong"))
         ok = ok && good
       })
-      console.log(ok ? "PASS" : "FAIL")
-      Qt.exit(ok ? 0 : 1)
+      shell.finish(ok, lines)
+    }
+  }
+
+  // ---- fail: the data directory turns read-only, an edit is made, and the
+  // directory is restored.
+  property int step: 0
+  Timer {
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "fail" && a.ready && b.ready && c.ready
+    onTriggered: {
+      shell.step++
+      if (shell.step === 1) {
+        sh.exec(["chmod", "500", a.dir])
+      } else if (shell.step === 2) {
+        a.apply(Model.addTask(a.data_, "kept", "", "k1", Date.now()))
+      } else if (shell.step === 4) {
+        var failed = a.problem === "save" && a.dirty && Model.find(a.data_.tasks, "k1") !== null
+          && Model.find(Model.parse(shell.fileText()).tasks, "k1") === null
+        console.log("while read-only: problem=" + a.problem + " dirty=" + a.dirty + (failed ? "" : "  <- wrong"))
+        if (!failed) shell.finish(false, [])
+        sh.exec(["chmod", "700", a.dir])
+      } else if (shell.step === 10) {
+        stop()
+        var inFile = Model.find(Model.parse(shell.fileText()).tasks, "k1") !== null
+        var good = inFile && a.problem === "" && !a.dirty && shell.stores.every(function(s) { return Model.find(s.data_.tasks, "k1") !== null })
+        shell.finish(good, ["after restore: in file=" + inFile + " problem=" + a.problem + " dirty=" + a.dirty + (good ? "" : "  <- wrong")])
+      }
+    }
+  }
+
+  // ---- large: run.sh leaves a file past Model.MAX_BYTES.
+  Timer {
+    interval: 2000
+    running: shell.scenario === "large"
+    onTriggered: {
+      var before = shell.fileText()
+      var refused = !a.apply(Model.addTask(a.data_, "x", "", "x1", Date.now()))
+      var good = a.problem === "large" && a.readOnly && refused && a.data_.tasks.length === 0
+      later.before = before
+      later.good = good
+      later.start()
+    }
+  }
+  Timer {
+    id: later
+    property string before: ""
+    property bool good: false
+    interval: 1500
+    onTriggered: {
+      var untouched = shell.fileText() === before
+      shell.finish(good && untouched, ["problem=" + a.problem + " tasks shown=" + a.data_.tasks.length + " file untouched=" + untouched])
     }
   }
 }

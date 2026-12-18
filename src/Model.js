@@ -3,6 +3,14 @@
 var STATUSES = ["todo", "in_progress", "done"]
 var MAX_TEXT = 2000
 var MAX_NAME = 40
+var MAX_ID = 64
+// The file is read whole, on the shell's thread, and every bar renders it,
+// so it has a ceiling. A file past any of these is left alone, unloaded.
+var MAX_BYTES = 1024 * 1024
+var MAX_GROUPS = 50
+var MAX_TASKS = 2000
+var MAX_NOTES = 500
+var MAX_SECONDS = 10 * 366 * 24 * 3600
 
 function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
@@ -13,6 +21,29 @@ function empty() { return { version: 1, groups: [], tasks: [], notes: [] } }
 function clean(text, max) { return String(text === undefined || text === null ? "" : text).trim().slice(0, max) }
 
 function cleanName(name) { return clean(name, MAX_NAME).replace(/\s+/g, " ") }
+
+function cleanId(id) {
+  if (typeof id !== "string" && typeof id !== "number") return ""
+  id = String(id)
+  return id.length <= MAX_ID ? id : ""
+}
+
+// An ISO time, or null.
+function cleanTime(value) {
+  return typeof value === "string" && value.length <= 40 && isFinite(Date.parse(value)) ? value : null
+}
+
+// Keeps the first record with each id, and only those with a usable one.
+function unique(list, keep) {
+  var seen = {}
+  return list.filter(function(x) {
+    if (!x || typeof x !== "object" || !keep(x)) return false
+    var id = cleanId(x.id)
+    if (!id || seen[id]) return false
+    seen[id] = true
+    return true
+  })
+}
 
 // Returns null when the text isn't a task file, so the caller never
 // overwrites a file it could not understand.
@@ -25,25 +56,55 @@ function parse(text) {
     if (raw[keys[k]] !== undefined && !Array.isArray(raw[keys[k]])) return null
 
   var data = Object.assign(empty(), raw)
-  data.groups = data.groups.filter(function(g) { return g && g.id && cleanName(g.name) })
-    .map(function(g) { return Object.assign({}, g, { id: String(g.id), name: cleanName(g.name) }) })
-  data.groups.forEach(function(g) { if (!(g.slot >= 0)) g.slot = freeSlot(data.groups) })
+  data.groups = unique(data.groups, function(g) { return cleanName(g.name) })
+    .map(function(g) { return Object.assign({}, g, { id: cleanId(g.id), name: cleanName(g.name) }) })
+  var slots = {}
+  data.groups.forEach(function(g) {
+    if (!(g.slot >= 0 && g.slot < 1000 && g.slot === Math.floor(g.slot)) || slots[g.slot]) g.slot = -1
+    else slots[g.slot] = true
+  })
+  data.groups.forEach(function(g) { if (g.slot < 0) g.slot = freeSlot(data.groups) })
   var known = {}
   data.groups.forEach(function(g) { known[g.id] = true })
-  data.tasks = data.tasks.filter(function(t) { return t && t.id && clean(t.title, MAX_TEXT) }).map(function(t) {
-    var timer = t.timer || {}
+  data.tasks = unique(data.tasks, function(t) { return clean(t.title, MAX_TEXT) }).map(function(t) {
+    var timer = t.timer && typeof t.timer === "object" ? t.timer : {}
+    var started = cleanTime(timer.lastStartedAt)
+    var status = STATUSES.indexOf(t.status) >= 0 ? t.status : "todo"
     return Object.assign({}, t, {
-      id: String(t.id),
+      id: cleanId(t.id),
       title: clean(t.title, MAX_TEXT),
-      status: STATUSES.indexOf(t.status) >= 0 ? t.status : "todo",
+      status: status,
       groupId: known[t.groupId] ? t.groupId : "",
-      timeSpentSeconds: Math.max(0, Number(t.timeSpentSeconds) || 0),
-      timer: { isRunning: timer.isRunning === true && !!timer.lastStartedAt, lastStartedAt: timer.lastStartedAt || null }
+      createdAt: cleanTime(t.createdAt),
+      completedAt: status === "done" ? cleanTime(t.completedAt) : null,
+      timeSpentSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.timeSpentSeconds)) || 0)),
+      timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
     })
   })
-  data.notes = data.notes.filter(function(n) { return n && n.id && clean(n.text, MAX_TEXT) })
-    .map(function(n) { return Object.assign({}, n, { id: String(n.id), text: clean(n.text, MAX_TEXT) }) })
+  data.notes = unique(data.notes, function(n) { return clean(n.text, MAX_TEXT) })
+    .map(function(n) { return Object.assign({}, n, { id: cleanId(n.id), text: clean(n.text, MAX_TEXT), createdAt: cleanTime(n.createdAt) }) })
+  // Two timers can't run at once; keep the latest.
+  var running = data.tasks.filter(function(t) { return t.timer.isRunning })
+  running.sort(function(a, b) { return Date.parse(b.timer.lastStartedAt) - Date.parse(a.timer.lastStartedAt) })
+  running.slice(1).forEach(function(t) { stop(t, Date.parse(running[0].timer.lastStartedAt)) })
   return data
+}
+
+// UTF-8 length of a string.
+function byteLength(text) {
+  var n = 0
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charCodeAt(i)
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c < 0xdc00 ? 4 : c >= 0xdc00 && c < 0xe000 ? 0 : 3
+  }
+  return n
+}
+
+function serialize(data) { return JSON.stringify(data, null, 2) + "\n" }
+
+// Whether data is within the limits a file may hold.
+function fits(data) {
+  return data.groups.length <= MAX_GROUPS && data.tasks.length <= MAX_TASKS && data.notes.length <= MAX_NOTES
 }
 
 function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }
@@ -283,6 +344,19 @@ function sections(data, view, status) {
   return data.groups.map(function(g) { return { id: g.id, name: g.name, tasks: tasksIn(data, g.id, status) } })
     .concat([{ id: "none", name: "", tasks: tasksIn(data, "none", status) }])
     .filter(function(s) { return s.tasks.length > 0 })
+}
+
+// The first `limit` tasks across sections, and how many more there are. Every
+// row shown is a live item, so a long list is shown a page at a time.
+function capSections(sections, limit) {
+  var left = limit, hidden = 0, out = []
+  sections.forEach(function(s) {
+    var shown = s.tasks.slice(0, Math.max(0, left))
+    hidden += s.tasks.length - shown.length
+    left -= shown.length
+    if (shown.length > 0) out.push({ id: s.id, name: s.name, tasks: shown })
+  })
+  return { sections: out, hidden: hidden }
 }
 
 function clock(seconds) {

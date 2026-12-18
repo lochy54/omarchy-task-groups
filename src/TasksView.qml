@@ -36,7 +36,12 @@ Item {
   // Falls back to "all" if the chosen group was deleted on another monitor.
   readonly property string page: ["all", "none", "notes"].indexOf(chosen) >= 0 || group ? chosen : "all"
   readonly property bool notes: page === "notes"
-  readonly property var sections: notes ? [] : Model.sections(tasksData, page, status)
+  readonly property int page_: 100 // rows shown at first, and per "show more"
+  property int limit: page_
+  readonly property var capped: Model.capSections(notes ? [] : Model.sections(tasksData, page, status), limit)
+  readonly property var sections: capped.sections
+  readonly property var shownNotes: notes ? tasksData.notes.slice(0, limit) : []
+  readonly property int hidden: notes ? Math.max(0, tasksData.notes.length - limit) : capped.hidden
   readonly property var running: Model.runningTask(tasksData)
   readonly property var tally: notes ? { total: 0, done: 0, open: 0 } : Model.tally(tasksData, page)
   readonly property bool canUndo: undoAfter !== null && undoAfter === tasksData
@@ -79,6 +84,7 @@ Item {
   function go(view) {
     reset()
     chosen = view
+    limit = page_
     flick.contentY = 0
     focusInput()
   }
@@ -90,19 +96,19 @@ Item {
 
   // ---- changes
 
-  function save(next) { if (store) store.apply(next) }
+  // False if the Store refused the change: no file yet, or past its limits.
+  function save(next) { return !!store && store.apply(next) }
 
   function submit(text) {
-    if (text.trim() === "") return
-    if (notes) save(Model.addNote(tasksData, text, Model.newId(), Date.now()))
-    else {
-      status = "todo"
-      save(Model.addTask(tasksData, text, group ? page : "", Model.newId(), Date.now()))
-    }
+    if (text.trim() === "") return false
+    if (notes) return save(Model.addNote(tasksData, text, Model.newId(), Date.now()))
+    status = "todo"
+    return save(Model.addTask(tasksData, text, group ? page : "", Model.newId(), Date.now()))
   }
 
   function show(next) {
     status = next
+    limit = page_
     editingId = ""
     pickingId = ""
     flick.contentY = 0
@@ -205,7 +211,7 @@ Item {
   // ---- keyboard cursor
 
   function rows() {
-    if (notes) return tasksData.notes
+    if (notes) return shownNotes
     var out = []
     sections.forEach(function(s) { out = out.concat(s.tasks) })
     return out
@@ -533,14 +539,18 @@ Item {
 
     Text {
       id: broken
-      visible: !!root.store && root.store.broken
+      readonly property string problem: !root.store ? ""
+        : root.store.problem === "unreadable" ? "error.file"
+        : root.store.problem !== "" ? "error." + root.store.problem
+        : root.store.full ? "error.full" : ""
+      visible: problem !== ""
       anchors.top: track.bottom
       anchors.topMargin: visible ? Style.space(8) : 0
       height: visible ? implicitHeight : 0
       width: parent.width
       textFormat: Text.PlainText
       wrapMode: Text.Wrap
-      text: root.strings.t("error.file").arg(root.store ? root.store.path : "")
+      text: problem === "" ? "" : problem === "error.full" ? root.strings.t(problem) : root.strings.t(problem).arg(root.store.path)
       color: Commons.Color.urgent
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
@@ -571,8 +581,7 @@ Item {
         Keys.onPressed: function(event) {
           if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
             event.accepted = true
-            root.submit(text)
-            text = ""
+            if (root.submit(text)) text = ""
           } else if (event.key === Qt.Key_Down && cursorPosition === length) {
             event.accepted = true
             root.moveCursor(1)
@@ -698,7 +707,7 @@ Item {
         }
 
         Repeater {
-          model: root.notes ? root.tasksData.notes : []
+          model: root.shownNotes
 
           ItemRow {
             required property var modelData
@@ -707,6 +716,14 @@ Item {
             view: root
             note: true
           }
+        }
+
+        Ui.Button {
+          visible: root.hidden > 0
+          width: list.width
+          text: root.strings.tn("list.more", Math.min(root.hidden, root.page_)).arg(Commons.I18n.formatNumber(Math.min(root.hidden, root.page_), 0))
+          foreground: Util.alpha(root.fg, 0.75)
+          onClicked: root.limit += root.page_
         }
 
         Text {

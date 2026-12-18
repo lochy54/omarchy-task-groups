@@ -43,7 +43,11 @@ None beyond Omarchy 4.5 or newer.
 
 Everything is stored in `~/.local/share/omarchy-task-groups/tasks.json`. The plugin makes no network requests.
 
-The plugin's service owns this file, and the bar on every monitor shares it. Every save is a read-modify-write under a lock (`tasks.lock`, next to the file), so a writer never replaces a version it hasn't read. That also holds under a replacement bar, which gets a store of its own, and when the file changes on disk while you edit.
+The plugin's service owns this file, and the bar on every monitor shares it. Every save is a read-modify-write under a lock (`tasks.lock`, next to the file), so a writer never replaces a version it hasn't read. That also holds under a replacement bar, which gets a store of its own, and when the file changes on disk while you edit. The file is read by a helper process, never by blocking the shell, and only up to 1 MB of it is parsed.
+
+If a save fails (a full disk, a read-only folder), your changes stay in the panel, a message says so, and saving is retried every few seconds.
+
+The file holds at most 50 groups, 2,000 tasks and 500 notes, up to 1 MB. A file past those limits is shown as an error and left untouched, and the panel refuses additions past them.
 
 ## Remove
 
@@ -59,7 +63,7 @@ Your tasks stay on disk. To delete them too, remove `~/.local/share/omarchy-task
 node --test tests/
 ```
 
-In a graphical session, `tests/store/run.sh` runs three Stores on one file in Quickshell, saving over each other, and checks that no edit is lost.
+In a graphical session, `tests/store/run.sh` runs the real store in Quickshell three times: three stores on one file saving over each other (no edit may be lost), a save that fails and is retried, and a file past the size limit (it must be neither loaded nor written).
 
 ## License
 
