@@ -102,9 +102,15 @@ function byteLength(text) {
 
 function serialize(data) { return JSON.stringify(data, null, 2) + "\n" }
 
-// Whether data is within the limits a file may hold.
+// Whether data is within the record limits a file may hold.
 function fits(data) {
   return data.groups.length <= MAX_GROUPS && data.tasks.length <= MAX_TASKS && data.notes.length <= MAX_NOTES
+}
+
+// Whether data may be written: within the record limits, and its file within
+// MAX_BYTES.
+function writable(data) {
+  return fits(data) && byteLength(serialize(data)) <= MAX_BYTES
 }
 
 function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }

@@ -105,6 +105,12 @@ test("limits: byte length and record counts", () => {
   let d = M.empty()
   for (let i = 0; i <= M.MAX_NOTES; i++) d.notes.push({ id: "n" + i, text: "x" })
   assert.equal(M.fits(d), false)
+  assert.equal(M.writable(d), false)
+  assert.equal(M.writable(M.addNote(M.empty(), "x".repeat(M.MAX_TEXT), "n", T)), true)
+  let big = M.empty()
+  for (let i = 0; i < 200; i++) big.notes.push({ id: "n" + i, text: "€".repeat(M.MAX_TEXT) })
+  assert.equal(M.fits(big), true)
+  assert.equal(M.writable(big), false)
 })
 
 test("concurrent stores preserve disjoint edits and merge fields", () => {

@@ -4,6 +4,8 @@
 //          would be, saving over each other
 //   fail   a write that fails is kept and retried, not dropped
 //   large  a file past the limits is neither loaded nor written
+//   merge  two edits that each fit, but not together, never make a file past
+//          the limits
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -96,6 +98,32 @@ ShellRoot {
         var good = inFile && a.problem === "" && !a.dirty && shell.stores.every(function(s) { return Model.find(s.data_.tasks, "k1") !== null })
         shell.finish(good, ["after restore: in file=" + inFile + " problem=" + a.problem + " dirty=" + a.dirty + (good ? "" : "  <- wrong")])
       }
+    }
+  }
+
+  // ---- merge: run.sh leaves a file one note short of Model.MAX_NOTES, and two
+  // Stores each add a note at once.
+  Timer {
+    interval: 500
+    running: shell.scenario === "merge" && a.ready && b.ready && c.ready
+    onTriggered: {
+      var first = a.apply(Model.addNote(a.data_, "from a", "na", Date.now()))
+      var second = b.apply(Model.addNote(b.data_, "from b", "nb", Date.now()))
+      mergeDone.accepted = first && second
+      mergeDone.start()
+    }
+  }
+  Timer {
+    id: mergeDone
+    property bool accepted: false
+    interval: 4000
+    onTriggered: {
+      var file = Model.parse(shell.fileText())
+      var notes = file ? file.notes.length : -1
+      var settled = shell.stores.every(function(s) { return !s.dirty && Model.same(s.data_, file) })
+      var told = a.full || b.full
+      var good = accepted && notes === Model.MAX_NOTES && settled && told
+      shell.finish(good, ["both accepted=" + accepted + " notes in file=" + notes + " (limit " + Model.MAX_NOTES + ") all match file=" + settled + " refusal shown=" + told])
     }
   }
 

@@ -47,7 +47,7 @@ The plugin's service owns this file, and the bar on every monitor shares it. Eve
 
 If a save fails (a full disk, a read-only folder), your changes stay in the panel, a message says so, and saving is retried every few seconds.
 
-The file holds at most 50 groups, 2,000 tasks and 500 notes, up to 1 MB. A file past those limits is shown as an error and left untouched, and the panel refuses additions past them.
+The file holds at most 50 groups, 2,000 tasks and 500 notes, up to 1 MB. A file past those limits is shown as an error and left untouched. The panel refuses additions past them, including edits that would pass them only once merged with another bar's, and says so.
 
 ## Remove
 
@@ -63,7 +63,7 @@ Your tasks stay on disk. To delete them too, remove `~/.local/share/omarchy-task
 node --test tests/
 ```
 
-In a graphical session, `tests/store/run.sh` runs the real store in Quickshell three times: three stores on one file saving over each other (no edit may be lost), a save that fails and is retried, and a file past the size limit (it must be neither loaded nor written).
+In a graphical session, `tests/store/run.sh` runs the real store in Quickshell four times: three stores on one file saving over each other (no edit may be lost), a save that fails and is retried, a file past the size limit (it must be neither loaded nor written), and two edits that each fit but together would pass the limits (the file must never pass them).
 
 ## License
 

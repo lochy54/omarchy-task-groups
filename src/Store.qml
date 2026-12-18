@@ -9,7 +9,8 @@ import "Model.js" as Model
 // that can't reach the service (a replacement bar) makes a Store of its own.
 //
 // Every sync holds an exclusive lock from start to finish: a helper process
-// takes the lock and sends the file over (only if it is under Model.MAX_BYTES),
+// takes the lock and sends the file over (never more than Model.MAX_BYTES + 1
+// bytes of it, so a file past the limit is seen as such and nothing more),
 // the Store folds its unsaved edits into what it got, writes the result, and
 // releases the lock once the write has succeeded or failed. So no writer
 // replaces a version of the file it hasn't read, the shell's thread never
@@ -29,6 +30,7 @@ Item {
   property string lastText: ""
 
   property bool wanted: false        // a sync is due
+  property bool answered: false      // the locker's reply for this sync came
   property var writing: null         // data_ as it was when the write began
   property string written: ""
 
@@ -41,7 +43,7 @@ Item {
 
   function apply(next) {
     if (!ready || readOnly || next === data_) return false
-    if (!Model.fits(next) || Model.byteLength(Model.serialize(next)) > Model.MAX_BYTES) {
+    if (!Model.writable(next)) {
       full = true
       return false
     }
@@ -59,7 +61,9 @@ Item {
   }
 
   function start() {
-    if (disk.path !== "" && !locker.running) locker.running = true
+    if (disk.path === "" || locker.running) return
+    answered = false
+    locker.running = true
   }
 
   // Takes in the file's text: unsaved edits are rebased onto it, so what's
@@ -70,27 +74,49 @@ Item {
     if (!Model.fits(parsed)) return "large"
     lastText = text
     var shown = dirty ? Model.merge(base_, data_, parsed) : parsed
+    // Edits that fit on their own can pass the limits once merged with
+    // another Store's. Those are dropped, and the panel says so, rather than
+    // written into a file the next read would refuse.
+    if (dirty && !Model.writable(shown)) {
+      shown = parsed
+      dirty = false
+      full = true
+    }
     base_ = parsed
     // Unchanged data keeps its identity, which the undo bar depends on.
     if (!Model.same(shown, data_)) data_ = shown
     return ""
   }
 
-  // Called with the lock held. reply is "large", "missing", or "ok" then a
-  // newline and the file's text.
+  // Called with the lock held. reply is "ok", a newline and the file's first
+  // MAX_BYTES + 1 bytes, or empty if the file can't be read.
   function received(reply) {
-    if (!locker.running || writing !== null) return
+    // One reply per lock. A file holding the separator byte arrives in
+    // pieces; the first is then not valid JSON, and the rest is ignored.
+    if (!locker.running || answered) return
+    answered = true
     wanted = false
     var newline = reply.indexOf("\n")
     var status = newline < 0 ? reply : reply.slice(0, newline)
     var text = newline < 0 ? "" : reply.slice(newline + 1)
-    var found = status === "ok" ? (text === lastText && ready ? "" : absorb(text))
-      : status === "large" ? "large" : "unreadable"
+    // The helper sends at most one byte past the limit, so more than the
+    // limit here means the file is past it.
+    var found = status !== "ok" ? "unreadable"
+      : Model.byteLength(text) > Model.MAX_BYTES ? "large"
+      : text === lastText && ready ? "" : absorb(text)
     ready = true
     if (found !== "" || problem !== "save") problem = found
     if (readOnly || !dirty) return release()
 
     var out = Model.serialize(data_)
+    // absorb() already kept the merge within the limits; this makes sure
+    // nothing past them is ever written.
+    if (!Model.writable(data_)) {
+      data_ = base_
+      dirty = false
+      full = true
+      return release()
+    }
     if (out === text) {
       dirty = false
       return release()
@@ -100,6 +126,7 @@ Item {
     // A FileView that failed a write ignores the same text set again, so
     // each write gets its own.
     var writer = writerComponent.createObject(root, { path: root.path })
+    if (!writer) return wrote(false)
     writer.saved.connect(function() { writer.destroy(); root.wrote(true) })
     writer.saveFailed.connect(function() { writer.destroy(); root.wrote(false) })
     writer.setText(out)
@@ -135,15 +162,14 @@ Item {
 
   // Holds the lock from when it sends the file until it reads a line back.
   // flock waits up to 10 seconds; if it gives up, the sync is retried. With -o
-  // only flock itself holds the lock, so it goes the moment flock does.
+  // only flock itself holds the lock, so it goes the moment flock does. Only a
+  // regular file is read: a FIFO or a device there could block head forever.
   Process {
     id: locker
     command: ["flock", "-o", "-w", "10", root.lockPath, "sh", "-c",
-      "if ! size=$(wc -c < \"$1\" 2>/dev/null); then printf 'missing\\036'\n" +
-      "elif [ \"$size\" -gt \"$2\" ]; then printf 'large\\036'\n" +
-      "else printf 'ok\\n'; cat \"$1\"; printf '\\036'; fi\n" +
+      "if [ -f \"$1\" ] && [ -r \"$1\" ]; then printf 'ok\\n'; head -c \"$2\" \"$1\"; fi; printf '\\036'\n" +
       "read -r _",
-      "sh", root.path, String(Model.MAX_BYTES)]
+      "sh", root.path, String(Model.MAX_BYTES + 1)]
     stdinEnabled: true
     stdout: SplitParser {
       splitMarker: "\u001e"
