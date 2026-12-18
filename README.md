@@ -42,7 +42,8 @@ None beyond Omarchy 4.5 or newer.
 ## Data and privacy
 
 Everything is stored in `~/.local/share/omarchy-task-groups/tasks.json`. The plugin makes no network requests.
-Multiple bar instances reconcile concurrent changes to this shared file.
+
+The plugin's service owns this file, and the bar on every monitor shares it. Every save is a read-modify-write under a lock (`tasks.lock`, next to the file), so a writer never replaces a version it hasn't read. That also holds under a replacement bar, which gets a store of its own, and when the file changes on disk while you edit.
 
 ## Remove
 
@@ -57,6 +58,8 @@ Your tasks stay on disk. To delete them too, remove `~/.local/share/omarchy-task
 ```bash
 node --test tests/
 ```
+
+In a graphical session, `tests/store/run.sh` runs three Stores on one file in Quickshell, saving over each other, and checks that no edit is lost.
 
 ## License
 

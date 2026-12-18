@@ -99,6 +99,57 @@ test("concurrent timer starts retain only the latest timer", () => {
   assert.equal(M.find(merged.tasks, "t2").timer.isRunning, true)
 })
 
+test("merge keeps new tasks where they were added", () => {
+  const base = sample()
+  const local = M.addTask(base, "mine", "", "t3", T)
+  const remote = M.addTask(base, "theirs", "", "t4", T)
+  assert.deepEqual(plain(M.merge(base, local, base)).tasks.map(t => t.id), ["t3", "t2", "t1"])
+  assert.deepEqual(plain(M.merge(base, local, remote)).tasks.map(t => t.id), ["t3", "t4", "t2", "t1"])
+  const group = M.addGroup(base, "Later", "g2")
+  assert.deepEqual(plain(M.merge(base, group, M.addNote(base, "n", "n1", T))).groups.map(g => g.id), ["g1", "g2"])
+})
+
+test("merge never changes its arguments", () => {
+  const base = sample()
+  const local = M.toggleTimer(base, "t1", T)
+  const remote = M.toggleTimer(base, "t2", T + 5000)
+  const before = JSON.stringify([base, local, remote])
+  const merged = M.merge(base, local, remote)
+  assert.equal(JSON.stringify([base, local, remote]), before)
+  merged.tasks[0].title = "changed"
+  assert.equal(JSON.stringify([base, local, remote]), before)
+  assert.notEqual(M.merge(base, base, remote), remote)
+})
+
+test("merge: deletions win, and tasks of a deleted group stay", () => {
+  const base = sample()
+  const merged = M.merge(base, M.removeTask(base, "t2"), M.editTask(base, "t2", "edited"))
+  assert.equal(M.find(merged.tasks, "t2"), null)
+  const moved = M.merge(base, M.setGroup(base, "t2", "g1"), M.removeGroup(base, "g1"))
+  assert.equal(moved.groups.length, 0)
+  assert.equal(M.find(moved.tasks, "t2").groupId, "")
+})
+
+// A file written by several Stores, each folding its edits into the file as
+// it finds it (what Store.commit does under its lock), loses nothing.
+test("interleaved saves keep every edit", () => {
+  let file = M.empty()
+  const stores = [0, 1, 2].map(() => ({ base: file, data: file }))
+  for (let i = 0; i < 60; i++) {
+    const s = stores[i % 3]
+    s.data = M.addTask(s.data, "task " + i, "", "t" + i, T + i)
+    if (i % 2 === 0) s.data = M.addNote(s.data, "note " + i, "n" + i, T + i)
+    if (i % 5 === 0 || i % 3 === 1) {
+      s.data = M.merge(s.base, s.data, file)
+      file = JSON.parse(JSON.stringify(s.data))
+      s.base = s.data = file
+    }
+  }
+  for (const s of stores) file = M.merge(s.base, s.data, file)
+  assert.equal(file.tasks.length, 60)
+  assert.equal(file.notes.length, 30)
+})
+
 test("markup stays literal text", () => {
   const evil = '<img src="https://example.invalid/t">'
   assert.equal(M.addTask(M.empty(), evil, "", "t", T).tasks[0].title, evil)
@@ -112,6 +163,16 @@ test("every Text in the plugin is plain text", () => {
     const texts = (src.match(/\bText \{/g) || []).length
     const safe = (src.match(/textFormat: Text\.PlainText/g) || []).length
     assert.equal(safe, texts, f)
+  }
+})
+
+// Qt Quick Controls draw placeholderText as AutoText, so it gets no user data.
+test("placeholders hold only the plugin's own strings", () => {
+  const dir = new URL("../src/", import.meta.url)
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith(".qml"))) {
+    const src = fs.readFileSync(new URL(f, dir), "utf8")
+    for (const line of src.split("\n").filter(l => /placeholderText:/.test(l)))
+      assert.match(line, /placeholderText: root\.strings\.t\("[\w.]+"\)( \+ "…")?$/, f)
   }
 })
 

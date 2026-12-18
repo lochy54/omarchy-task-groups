@@ -67,38 +67,46 @@ function mergeValue(base, local, remote) {
   return local
 }
 
+// Merges lists of records by id. The result follows the remote order, and a
+// record only this side added goes in after its neighbour here, so a task
+// added at the top stays at the top.
 function mergeEntities(base, local, remote) {
-  var before = {}, ours = {}, theirs = {}, merged = {}, result = [], seen = {}
+  var before = {}, ours = {}, theirs = {}, merged = {}
   ;(base || []).forEach(function(x) { before[x.id] = x })
   ;(local || []).forEach(function(x) { ours[x.id] = x })
   ;(remote || []).forEach(function(x) { theirs[x.id] = x })
 
   Object.keys(before).concat(Object.keys(ours), Object.keys(theirs)).forEach(function(id) {
-    if (merged[id] !== undefined || Object.prototype.hasOwnProperty.call(merged, id)) return
-    var value = mergeValue(before[id], ours[id], theirs[id])
-    if (value !== undefined) merged[id] = value
+    if (Object.prototype.hasOwnProperty.call(merged, id)) return
+    merged[id] = mergeValue(before[id], ours[id], theirs[id])
   })
 
-  function append(list) {
-    ;(list || []).forEach(function(x) {
-      if (!seen[x.id] && Object.prototype.hasOwnProperty.call(merged, x.id)) {
-        seen[x.id] = true
-        result.push(merged[x.id])
-      }
-    })
-  }
-  append(remote)
-  append(local)
-  return result
+  var order = (remote || []).map(function(x) { return x.id })
+  var prev = null
+  ;(local || []).forEach(function(x) {
+    if (!Object.prototype.hasOwnProperty.call(theirs, x.id)) order.splice(prev === null ? 0 : order.indexOf(prev) + 1, 0, x.id)
+    prev = x.id
+  })
+  return order.filter(function(id) { return merged[id] !== undefined })
+    .map(function(id) { return merged[id] })
 }
 
-// Rebase one store's unobserved edits onto the newest file contents.
+function copy(data) { return JSON.parse(JSON.stringify(data)) }
+
+// Rebases one side's edits (local) onto the other's (remote), both made from
+// base. Never changes its arguments.
 function merge(base, local, remote) {
+  if (same(base, local)) return copy(remote)
+  if (same(base, remote)) return copy(local)
+  base = copy(base)
+  local = copy(local)
+  remote = copy(remote)
   var result = mergeValue(base, local, remote)
   result.groups = mergeEntities(base.groups, local.groups, remote.groups)
   result.tasks = mergeEntities(base.tasks, local.tasks, remote.tasks)
   result.notes = mergeEntities(base.notes, local.notes, remote.notes)
 
+  // Each side may have started a timer: the later start wins.
   var running = result.tasks.filter(function(t) { return t.timer.isRunning })
   running.sort(function(a, b) {
     var aStart = Date.parse(a.timer.lastStartedAt) || 0
@@ -109,13 +117,18 @@ function merge(base, local, remote) {
     var stopAt = Date.parse(running[0].timer.lastStartedAt) || 0
     running.slice(1).forEach(function(t) { stop(t, stopAt) })
   }
+
+  // A task moved into a group the other side deleted goes ungrouped.
+  var known = {}
+  result.groups.forEach(function(g) { known[g.id] = true })
+  result.tasks.forEach(function(t) { if (t.groupId && !known[t.groupId]) t.groupId = "" })
   return result
 }
 
 function change(data, fn) {
-  var copy = JSON.parse(JSON.stringify(data))
-  fn(copy)
-  return copy
+  var next = copy(data)
+  fn(next)
+  return next
 }
 
 function find(list, id) {

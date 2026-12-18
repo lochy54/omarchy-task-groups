@@ -11,7 +11,7 @@ import "Model.js" as Model
 Item {
   id: root
 
-  required property var store
+  required property var store       // null until the bar hands one over
   required property var strings
   property bool shown: false
   property alias input: input
@@ -31,7 +31,7 @@ Item {
   property int undoTasks: -1         // tasks deleted along with a group
   property double now: Date.now()
 
-  readonly property var tasksData: store.data_
+  readonly property var tasksData: store ? store.data_ : Model.empty()
   readonly property var group: Model.find(tasksData.groups, chosen)
   // Falls back to "all" if the chosen group was deleted on another monitor.
   readonly property string page: ["all", "none", "notes"].indexOf(chosen) >= 0 || group ? chosen : "all"
@@ -90,12 +90,14 @@ Item {
 
   // ---- changes
 
+  function save(next) { if (store) store.apply(next) }
+
   function submit(text) {
     if (text.trim() === "") return
-    if (notes) store.apply(Model.addNote(tasksData, text, Model.newId(), Date.now()))
+    if (notes) save(Model.addNote(tasksData, text, Model.newId(), Date.now()))
     else {
       status = "todo"
-      store.apply(Model.addTask(tasksData, text, group ? page : "", Model.newId(), Date.now()))
+      save(Model.addTask(tasksData, text, group ? page : "", Model.newId(), Date.now()))
     }
   }
 
@@ -125,25 +127,25 @@ Item {
 
   function resetTask(id) {
     leaveRow(id)
-    store.apply(Model.setStatus(tasksData, id, "todo", Date.now()))
+    save(Model.setStatus(tasksData, id, "todo", Date.now()))
   }
 
   function toggleTimer(id) {
     if (status === "todo") leaveRow(id)
     now = Date.now()
-    store.apply(Model.toggleTimer(tasksData, id, now))
+    save(Model.toggleTimer(tasksData, id, now))
   }
 
   function toggleDone(id) {
     var task = Model.find(tasksData.tasks, id)
     if (!task) return
     leaveRow(id)
-    store.apply(Model.setStatus(tasksData, id, task.status === "done" ? "todo" : "done", Date.now()))
+    save(Model.setStatus(tasksData, id, task.status === "done" ? "todo" : "done", Date.now()))
   }
 
   function moveTask(id, groupId) {
     pickingId = ""
-    store.apply(Model.setGroup(tasksData, id, groupId))
+    save(Model.setGroup(tasksData, id, groupId))
     refocus()
   }
 
@@ -152,14 +154,14 @@ Item {
     var existing = Model.groupNamed(tasksData, name)
     if (existing) return existing.id
     var id = Model.newId()
-    store.apply(Model.addGroup(tasksData, name, id))
+    save(Model.addGroup(tasksData, name, id))
     return id
   }
 
   function removeWithUndo(next) {
     undoBefore = tasksData
     undoTasks = -1
-    store.apply(next)
+    save(next)
     undoAfter = tasksData
     undoTimer.restart()
   }
@@ -178,7 +180,7 @@ Item {
   }
 
   function undo() {
-    if (canUndo) store.apply(undoBefore)
+    if (canUndo) save(undoBefore)
     undoAfter = null
     undoBefore = null
   }
@@ -195,7 +197,7 @@ Item {
 
   function saveEdit(id, text, note) {
     stopEditing()
-    store.apply(note ? Model.editNote(tasksData, id, text) : Model.editTask(tasksData, id, text))
+    save(note ? Model.editNote(tasksData, id, text) : Model.editTask(tasksData, id, text))
   }
 
   function copy(text) { Quickshell.clipboardText = text }
@@ -255,7 +257,7 @@ Item {
   Timer {
     interval: 1000
     repeat: true
-    running: root.shown && root.store.timerRunning
+    running: root.shown && root.running !== null
     onTriggered: root.now = Date.now()
   }
 
@@ -492,7 +494,7 @@ Item {
           root.focusInput()
         }
         onAccepted: {
-          root.store.apply(Model.renameGroup(root.tasksData, root.page, text))
+          root.save(Model.renameGroup(root.tasksData, root.page, text))
           finish()
         }
         Keys.onEscapePressed: finish()
@@ -531,14 +533,14 @@ Item {
 
     Text {
       id: broken
-      visible: root.store.broken
+      visible: !!root.store && root.store.broken
       anchors.top: track.bottom
       anchors.topMargin: visible ? Style.space(8) : 0
       height: visible ? implicitHeight : 0
       width: parent.width
       textFormat: Text.PlainText
       wrapMode: Text.Wrap
-      text: root.strings.t("error.file").arg(root.store.path)
+      text: root.strings.t("error.file").arg(root.store ? root.store.path : "")
       color: Commons.Color.urgent
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
@@ -559,9 +561,6 @@ Item {
         width: parent.width
         wrapMode: TextEdit.Wrap
         textFormat: TextEdit.PlainText
-        placeholderText: root.notes ? root.strings.t("input.note")
-          : (root.group ? root.strings.t("input.in").arg(root.group.name) : root.strings.t("input.task"))
-        placeholderTextColor: Util.alpha(root.fg, 0.5)
         color: root.fg
         selectionColor: Util.alpha(root.accent, 0.4)
         font.family: Style.font.family
@@ -582,6 +581,21 @@ Item {
             root.goNext(event.key === Qt.Key_Backtab || event.modifiers & Qt.ShiftModifier ? -1 : 1)
           }
         }
+      }
+
+      // The control's own placeholder renders AutoText, and this one shows a
+      // group's name, so it is drawn here as plain text instead.
+      Text {
+        visible: input.length === 0 && input.preeditText === ""
+        x: input.leftPadding
+        y: input.topPadding
+        width: input.width - input.leftPadding - input.rightPadding
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: root.notes ? root.strings.t("input.note")
+          : (root.group ? root.strings.t("input.in").arg(root.group.name) : root.strings.t("input.task"))
+        color: Util.alpha(root.fg, 0.5)
+        font: input.font
       }
     }
 
