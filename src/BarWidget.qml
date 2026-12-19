@@ -25,6 +25,14 @@ BarWidget {
   readonly property var taskStore: sharedStore || ownStore.item
   readonly property bool timerRunning: !!taskStore && taskStore.timerRunning
 
+  // The service talks to Jira, with this widget's settings from shell.json.
+  function passSettings() {
+    if (sharedStore && typeof sharedStore.applySettings === "function") sharedStore.applySettings(root.settings)
+  }
+  onSharedStoreChanged: passSettings()
+  onSettingsChanged: passSettings()
+  onOpenedChanged: if (opened && sharedStore && sharedStore.jira) sharedStore.jira.syncNow()
+
   // The service can register after the widget, so wait for it a moment.
   Timer {
     id: serviceWait

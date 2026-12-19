@@ -6,6 +6,7 @@
 //   large  a file past the limits is neither loaded nor written
 //   merge  two edits that each fit, but not together, never make a file past
 //          the limits
+//   jira   the service Store syncs from a fake Jira (tests/store/jira)
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -18,7 +19,11 @@ ShellRoot {
   property int n: 0
   readonly property int edits: 120
 
-  Store { id: a }
+  Store {
+    id: a
+    // The service is the Store the shell hands a manifest to.
+    manifest: shell.scenario.indexOf("jira") === 0 ? ({ id: "lochy.task-groups" }) : null
+  }
   Store { id: b }
   Store { id: c }
 
@@ -124,6 +129,33 @@ ShellRoot {
       var told = a.full || b.full
       var good = accepted && notes === Model.MAX_NOTES && settled && told
       shell.finish(good, ["both accepted=" + accepted + " notes in file=" + notes + " (limit " + Model.MAX_NOTES + ") all match file=" + settled + " refusal shown=" + told])
+    }
+  }
+
+  // ---- jira: one sync from the fake Jira.
+  readonly property var jiraSettings: ({ jira: "On", jiraSite: "acme.atlassian.net", jiraEmail: "me@example.com" })
+  Timer {
+    interval: 300
+    running: shell.scenario === "jira" && a.ready
+    onTriggered: {
+      a.applySettings(shell.jiraSettings)
+      a.jira.syncNow()
+      jiraDone.start()
+    }
+  }
+  Timer {
+    id: jiraDone
+    interval: 4000
+    onTriggered: {
+      var file = Model.parse(shell.fileText())
+      var group = Model.find(file.groups, "jira-1")
+      var task = Model.find(file.tasks, "jira-11")
+      var good = !!group && group.name === "Website" && group.jira.mine && !!task && task.groupId === "jira-1"
+        && task.status === "todo" && file.jiraAccount && file.jiraAccount.displayName === "Test User"
+        && a.jira.state === "ok" && !b.jira && !c.jira
+      shell.finish(good, ["group=" + (group ? group.name : "none") + " task=" + (task ? task.title + "/" + task.status : "none")
+        + " account=" + (file.jiraAccount ? file.jiraAccount.displayName : "none") + " state=" + a.jira.state + " problem=" + a.jira.problem
+        + " fallback stores without jira=" + (!b.jira && !c.jira)])
     }
   }
 

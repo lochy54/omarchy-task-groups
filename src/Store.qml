@@ -34,6 +34,15 @@ Item {
   property var writing: null         // data_ as it was when the write began
   property string written: ""
 
+  // Set by the shell on the plugin's service only; the service alone talks
+  // to Jira.
+  property var manifest: null
+  readonly property bool isService: manifest !== null
+  property var settings: ({})
+  readonly property var jira: jiraLoader.item
+
+  function applySettings(next) { settings = next || {} }
+
   readonly property bool readOnly: problem === "unreadable" || problem === "large"
   readonly property bool broken: readOnly
   readonly property bool timerRunning: Model.runningTask(data_) !== null
@@ -187,6 +196,12 @@ Item {
     id: retry
     interval: 5000
     onTriggered: root.start()
+  }
+
+  Loader {
+    id: jiraLoader
+    active: root.isService
+    sourceComponent: Component { Jira { store: root; settings: root.settings } }
   }
 
   Component {

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Stands in for Jira.qml's curl helper in tests: same stdin (email, then
+# body), same output (the body on stdout, "HTTP <code> <retry-after>" on
+# stderr, exit 28 for a timeout). Replies come from files beside it:
+#   myself, epics, tasks, post, get  - "<code> [retry-after]", then the body
+#   <name>.<n>                       - the reply to the n-th such request
+# Every request is appended to ./log.
+dir=$(dirname "$0")
+IFS= read -r email
+IFS= read -r body
+case "$2" in
+  */myself) f=myself ;;
+  */search/jql) case "$body" in *Epic*) f=epics ;; *) f=tasks ;; esac ;;
+  */worklog*) if [ "$1" = POST ]; then f=post; else f=get; fi ;;
+  *) f=unknown ;;
+esac
+printf '%s %s %s %s\n' "$1" "$f" "$email" "$body" >> "$dir/log"
+n=$(( $(cat "$dir/$f.count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$dir/$f.count"
+reply="$dir/$f.$n"
+[ -e "$reply" ] || reply="$dir/$f"
+[ -e "$reply" ] || { echo "HTTP 404 " >&2; exit 0; }
+IFS= read -r first < "$reply"
+if [ "$first" = TIMEOUT ]; then echo "curl: (28) Operation timed out" >&2; exit 28; fi
+printf 'HTTP %s\n' "$first" >&2
+tail -n +2 "$reply"

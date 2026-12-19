@@ -5,10 +5,19 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in race fail large merge; do
+for scenario in race fail large merge jira; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
-  cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" "$work/config/"
+  cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
+    "$here/../../src/Jira.qml" "$here/../../src/Jira.js" "$work/config/"
+  fake=""
+  case "$scenario" in jira*)
+    fake="$work/jira"
+    cp -r "$here/jira" "$fake"
+    mkdir -p "$work/confighome/omarchy-task-groups"
+    install -m 600 /dev/null "$work/confighome/omarchy-task-groups/jira-token"
+    echo "ATATTtesttoken0123456789" > "$work/confighome/omarchy-task-groups/jira-token" ;;
+  esac
   if [ "$scenario" = large ]; then
     mkdir -m 700 "$work/data/omarchy-task-groups"
     { printf '{"notes":[{"id":"n","text":"'; head -c 1100000 /dev/zero | tr '\0' x; printf '"}]}\n'; } \
@@ -19,7 +28,8 @@ for scenario in race fail large merge; do
     awk 'BEGIN { printf "{\"notes\":["; for (i = 1; i < 500; i++) printf "%s{\"id\":\"n%d\",\"text\":\"note\"}", (i > 1 ? "," : ""), i; print "]}" }' \
       > "$work/data/omarchy-task-groups/tasks.json"
   fi
-  out=$(TG_SCENARIO=$scenario XDG_DATA_HOME="$work/data" timeout 60 qs -p "$work/config" 2>&1)
+  out=$(TG_SCENARIO=$scenario TG_JIRA_FAKE=$fake XDG_CONFIG_HOME="$work/confighome" XDG_DATA_HOME="$work/data" \
+    timeout 60 qs -p "$work/config" 2>&1)
   echo "$scenario:"
   printf '%s\n' "$out" | grep -E 'qml.*: |ERROR' | sed 's/^.*qml[^:]*: /  /'
   printf '%s\n' "$out" | grep -q 'PASS$' || status=1
