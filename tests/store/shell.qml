@@ -6,7 +6,10 @@
 //   large  a file past the limits is neither loaded nor written
 //   merge  two edits that each fit, but not together, never make a file past
 //          the limits
-//   jira   the service Store syncs from a fake Jira (tests/store/jira)
+//   jira        the service Store syncs from a fake Jira (tests/store/jira)
+//   jira-send   a 5-minute session on a Jira task is sent as one worklog
+//   jira-retry  the first POST times out; the next round finds it already in
+//               Jira's worklogs and doesn't post again
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -156,6 +159,46 @@ ShellRoot {
       shell.finish(good, ["group=" + (group ? group.name : "none") + " task=" + (task ? task.title + "/" + task.status : "none")
         + " account=" + (file.jiraAccount ? file.jiraAccount.displayName : "none") + " state=" + a.jira.state + " problem=" + a.jira.problem
         + " fallback stores without jira=" + (!b.jira && !c.jira)])
+    }
+  }
+
+  // ---- jira-send and jira-retry
+  FileView { id: fakeLog; path: Quickshell.env("TG_JIRA_FAKE") ? Quickshell.env("TG_JIRA_FAKE") + "/log" : ""; blockAllReads: true; printErrors: false }
+  function fakeRequests(kind) {
+    fakeLog.reload()
+    return fakeLog.text().split("\n").filter(function(l) { return l.indexOf(kind) === 0 })
+  }
+  readonly property double sessionStart: Date.parse("2026-12-19T09:00:00.000Z")
+  property int sendStep: 0
+  Timer {
+    interval: 1500
+    repeat: true
+    running: (shell.scenario === "jira-send" || shell.scenario === "jira-retry") && a.ready
+    onTriggered: {
+      shell.sendStep++
+      if (shell.sendStep === 1) {
+        a.applySettings(shell.jiraSettings)
+        a.jira.syncNow()
+      } else if (shell.sendStep === 2) {
+        var d = Model.toggleTimer(a.data_, "jira-11", shell.sessionStart)
+        a.apply(Model.toggleTimer(d, "jira-11", shell.sessionStart + 300000))
+      } else if (shell.sendStep === 3) {
+        a.jira.syncNow()
+      } else if (shell.sendStep === 5 && shell.scenario === "jira-retry") {
+        a.jira.pauseUntil = 0
+        a.jira.syncNow()
+      } else if (shell.sendStep === 7) {
+        stop()
+        var file = Model.parse(shell.fileText())
+        var posts = shell.fakeRequests("POST post")
+        var gets = shell.fakeRequests("GET get")
+        var wantGets = shell.scenario === "jira-retry" ? 1 : 0
+        var good = file.pendingWorklogs.length === 0 && posts.length === 1 && gets.length === wantGets
+          && posts[0].indexOf('"timeSpentSeconds":300') >= 0 && posts[0].indexOf('"started":"2026-12-19T09:00:00.000+0000"') >= 0
+          && a.jira.state === "ok"
+        shell.finish(good, ["queue left=" + file.pendingWorklogs.length + " posts=" + posts.length + " worklog checks=" + gets.length
+          + " state=" + a.jira.state + " problem=" + a.jira.problem])
+      }
     }
   }
 

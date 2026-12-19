@@ -93,8 +93,52 @@ Item {
     page("", 1)
   }
 
-  // Worklogs are sent in Task 4; for now the sync just ends here.
-  function sendQueue() { finish() }
+  // ---- worklogs: one at a time, at most 10 a round (Jira takes 20 writes
+  // per issue every 2 seconds).
+
+  function sendQueue() { sendNext(0) }
+
+  function sendNext(count) {
+    var entry = Jira.nextToSend(store.data_, Date.now())
+    if (!entry || count >= 10 || !account) return finish()
+    // An earlier try may have reached Jira without our hearing back: look
+    // before posting again, so no time is ever logged twice.
+    var unsure = Jira.uncertain(entry, Date.now())
+    if (!store.apply(Jira.claim(store.data_, entry.id, Date.now()))) return finish()
+    if (!unsure) return post(entry, count)
+    var at = Date.parse(entry.started)
+    request("GET", "/rest/api/3/issue/" + entry.issueKey + "/worklog?startedAfter=" + (at - 60000)
+      + "&startedBefore=" + (at + 60000) + "&maxResults=1000", "", function(reply) {
+      if (!reply.ok) return settled(entry, reply, count)
+      if (Jira.alreadyLogged(entry, reply.json.worklogs, account.accountId)) {
+        store.apply(Jira.sent(store.data_, entry.id))
+        return sendNext(count + 1)
+      }
+      post(entry, count)
+    })
+  }
+
+  function post(entry, count) {
+    var body = JSON.stringify({ timeSpentSeconds: entry.seconds, started: Jira.startedFormat(entry.started) })
+    request("POST", "/rest/api/3/issue/" + entry.issueKey + "/worklog", body, function(reply) {
+      if (reply.ok) {
+        store.apply(Jira.sent(store.data_, entry.id))
+        return sendNext(count + 1)
+      }
+      settled(entry, reply, count)
+    })
+  }
+
+  // A worklog Jira refused (the issue is gone, or the request was wrong) is
+  // kept for the user to see and discard; anything else is tried again later.
+  function settled(entry, reply, count) {
+    if (reply.problem === "rejected") {
+      store.apply(Jira.rejected(store.data_, entry.id))
+      return sendNext(count + 1)
+    }
+    store.apply(Jira.released(store.data_, entry.id))
+    failed(reply)
+  }
 
   function finish() {
     busy = false
