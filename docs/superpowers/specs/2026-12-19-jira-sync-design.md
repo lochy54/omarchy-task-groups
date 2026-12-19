@@ -265,3 +265,69 @@ Sending, one entry at a time:
 - Exact field shapes, after the first real call.
 - Icon glyphs and the layout of the status line.
 - The internal structure of the service: one Jira component next to the Store.
+
+## Added after approval (2026-12-19)
+
+The user approved the design and asked for three more things: a guide inside the
+widget, a better GitHub page, and a better store listing. They left the details to
+Claude ("pensa a tutto tu"). Task Groups 1.2.1 was approved and listed on the
+marketplace the same day, so this work ships as a listing update.
+
+### Guide in the widget
+
+A "Guide" entry sits at the bottom of the sidebar, beside Notes. It opens a
+read-only page in the main area with three short sections:
+
+1. **Using Task Groups:** groups, tabs, timers, notes, undo and drag to move.
+2. **Keys:** the same table as the README.
+3. **Connect Jira:** a live checklist. Each step shows a tick or what's wrong:
+   - Jira turned on in the widget's settings, with how to get there;
+   - site set and valid;
+   - email set;
+   - token file present, mode 600, owned by the user, with the exact command to
+     create it;
+   - connected as `<displayName>`, or the error Jira returned.
+
+It also names what is sent where: the site only, worklogs only.
+
+All text comes from the i18n catalogs, in English and Italian, and is shown as
+PlainText. The guide stays reachable from the keyboard: Tab cycles to it like any
+other sidebar entry.
+
+### GitHub page (README)
+
+Rewritten for someone deciding whether to install:
+
+1. a one-line pitch and the animated preview;
+2. what it does, in short bullets;
+3. install;
+4. a Jira section: what syncs, how time is logged, a step-by-step setup that matches
+   the in-widget checklist, and troubleshooting;
+5. keys;
+6. data and privacy, including the network behaviour Jira adds;
+7. limits;
+8. removal;
+9. tests;
+10. license.
+
+### Store listing
+
+The listing is built from `manifest.json` (name, description), the README, and the
+root preview. A root `preview.gif` takes priority and animates.
+
+- New `manifest.json` description that names the Jira time logging.
+- New `preview.gif`, a short loop recorded from the real panel with demo data:
+  groups, a running timer, a Jira epic group, the guide. Keep `preview.png` as the
+  static frame.
+- The tags stay `bar` and `quickshell`. Tags are set on the submission, not in the
+  repository.
+
+### Release
+
+- Work happens on the `jira-sync` branch. `main` only moves when the update is ready
+  to submit, because every new commit on `main` shows "Update unverified" on the
+  listing until it is approved.
+- After the merge, submit the update with the marketplace's "Plugin verification"
+  form, using the full SHA of `main` HEAD. Expect a security baseline result of
+  `review-required`, because the plugin now makes network requests. The README and
+  the issue notes explain the capability up front.
