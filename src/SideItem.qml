@@ -10,7 +10,7 @@ Rectangle {
   property string label: ""
   property int amount: -1
   property color swatch: "transparent"
-  property string badge: ""          // a Jira epic's key
+  property string badge: ""          // a Jira epic's key: the row shows Jira's glyph
   property bool selected: false
   property bool dropTarget: false
   signal chosen()
@@ -52,7 +52,7 @@ Rectangle {
   Text {
     anchors.left: glyph.visible ? glyph.right : (mark.visible ? mark.right : parent.left)
     anchors.leftMargin: glyph.visible ? Style.space(4) : Style.space(10)
-    anchors.right: badgeText.left
+    anchors.right: amountText.left
     anchors.rightMargin: Style.space(6)
     anchors.verticalCenter: parent.verticalCenter
     textFormat: Text.PlainText
@@ -62,18 +62,6 @@ Rectangle {
     font.family: Style.font.family
     font.pixelSize: Style.font.body
     font.bold: root.selected
-  }
-
-  Text {
-    id: badgeText
-    anchors.right: amountText.left
-    anchors.rightMargin: root.badge !== "" ? Style.space(6) : 0
-    anchors.verticalCenter: parent.verticalCenter
-    textFormat: Text.PlainText
-    text: root.badge
-    color: Util.alpha(root.fg, 0.45)
-    font.family: Style.font.family
-    font.pixelSize: Style.font.caption
   }
 
   Text {

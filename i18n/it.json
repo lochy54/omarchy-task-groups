@@ -61,7 +61,7 @@
   "guide.jira.step.on": "Attiva Jira. Esegui questo in un terminale:",
   "guide.jira.step.site": "Imposta il tuo sito Jira, l'indirizzo da cui apri Jira:",
   "guide.jira.step.email": "Imposta l'email del tuo account Atlassian:",
-  "guide.jira.step.token": "Crea un API token su id.atlassian.com, in Sicurezza, poi API token. Salvalo in questo file, leggibile solo da te:",
+  "guide.jira.step.token": "Crea un API token su id.atlassian.com, in Sicurezza, poi API token: scegli Crea token API, non quello con gli scope. Salvalo in questo file, leggibile solo da te:",
   "guide.jira.token.missing": "Il file non c'è ancora. Questo comando lo crea e lo apre nel tuo editor:",
   "guide.jira.token.mode": "Altri utenti possono leggere il file. Questo lo sistema:",
   "guide.jira.token.owner": "Il file appartiene a un altro utente. Eliminalo e crealo di nuovo come te.",
@@ -99,5 +99,6 @@
   },
   "guide.jira.site.done": "Sito: %1",
   "guide.jira.email.done": "Email: %1",
-  "guide.jira.token.done": "Il file del token c'è, leggibile solo da te."
+  "guide.jira.token.done": "Il file del token c'è, leggibile solo da te.",
+  "guide.jira.on.done": "Jira è attivo."
 }

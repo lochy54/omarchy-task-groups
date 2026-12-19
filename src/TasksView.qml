@@ -541,7 +541,7 @@ Item {
         visible: !root.renaming
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, parent.width - summary.width - groupActions.width - Style.space(20))
+        width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.width) - Style.space(20))
         textFormat: Text.PlainText
         elide: Text.ElideRight
         text: root.group ? root.group.name : root.strings.t("view." + root.page)
@@ -549,6 +549,20 @@ Item {
         font.family: Style.font.family
         font.pixelSize: Style.font.title
         font.bold: true
+      }
+
+      // A Jira epic's key, where a group of your own has its actions.
+      Text {
+        id: epicKey
+        visible: root.group !== null && !!root.group.jira
+        anchors.left: heading.right
+        anchors.leftMargin: Style.space(10)
+        anchors.baseline: heading.baseline
+        textFormat: Text.PlainText
+        text: visible ? root.group.jira.key : ""
+        color: Util.alpha(root.fg, 0.5)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
       }
 
       Row {

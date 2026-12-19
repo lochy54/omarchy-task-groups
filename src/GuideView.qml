@@ -205,7 +205,7 @@ Flickable {
 
       Step {
         done: root.check.on
-        label: root.strings.t("guide.jira.step.on")
+        label: root.strings.t(done ? "guide.jira.on.done" : "guide.jira.step.on")
         command: "omarchy bar set " + root.widget + " jira On"
       }
       Step {

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "lochy.task-groups",
   "name": "Task Groups",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "author": "lochy",
   "license": "MIT",
-  "description": "A bar checklist with named groups: organise tasks into your own groups, time them, and keep quick notes.",
+  "description": "Tasks in named groups, with timers and notes. Optionally mirrors your Jira Cloud epics and logs your time to Jira.",
   "kinds": [
     "service",
     "bar-widget"
@@ -16,9 +16,41 @@
   },
   "barWidget": {
     "displayName": "Task Groups",
-    "description": "Tasks in named groups, with timers and notes.",
+    "description": "Tasks in named groups, with timers and notes; optionally synced with Jira Cloud.",
     "category": "Productivity",
     "allowMultiple": false,
-    "defaultSection": "left"
+    "defaultSection": "left",
+    "defaults": {
+      "jira": "Off",
+      "jiraSite": "",
+      "jiraEmail": ""
+    },
+    "schema": [
+      {
+        "key": "jira",
+        "type": "enum",
+        "label": "Jira",
+        "options": [
+          "Off",
+          "On"
+        ],
+        "defaultValue": "Off",
+        "description": "When On, your Jira Cloud epics become groups with your tasks in them, and timer sessions on them are sent to Jira as worklogs. Needs the site, the email and a token file: see Guide in the panel."
+      },
+      {
+        "key": "jiraSite",
+        "type": "string",
+        "label": "Jira site",
+        "defaultValue": "",
+        "description": "Your Jira Cloud address, like yourcompany.atlassian.net."
+      },
+      {
+        "key": "jiraEmail",
+        "type": "string",
+        "label": "Jira email",
+        "defaultValue": "",
+        "description": "The email of your Atlassian account. The API token goes in ~/.config/omarchy-task-groups/jira-token, readable only by you."
+      }
+    ]
   }
 }
