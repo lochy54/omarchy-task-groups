@@ -24,6 +24,8 @@ Rectangle {
   readonly property bool editing: view.editingId === item.id
   readonly property bool picking: !note && view.pickingId === item.id
   readonly property bool hasCursor: view.cursorId === item.id
+  readonly property bool fromJira: !note && !!item.jira
+  readonly property bool queued: !note && view.hasQueuedTime(item)
   readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking)
 
   implicitHeight: line.height + (picker.active ? picker.height + Style.space(10) : 0)
@@ -38,14 +40,14 @@ Rectangle {
   // Drag a task onto a group in the sidebar.
   DragHandler {
     id: drag
-    enabled: !root.note && !root.editing && !root.picking
+    enabled: !root.note && !root.fromJira && !root.editing && !root.picking
     target: null
     onActiveChanged: active ? root.view.dragStart(root.item.id, root.content) : root.view.dragEnd()
     onCentroidChanged: if (active) root.view.dragMove(root.mapToItem(root.view, centroid.position))
   }
 
   TapHandler {
-    enabled: !root.editing
+    enabled: !root.editing && !root.fromJira
     onDoubleTapped: root.view.edit(root.item.id)
   }
 
@@ -66,12 +68,28 @@ Rectangle {
       onClicked: root.view.toggleDone(root.item.id)
     }
 
+    // The issue's key, in the group's colour.
+    Text {
+      id: key
+      visible: root.fromJira && !root.editing
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(36)
+      anchors.baseline: title.baseline
+      width: visible ? implicitWidth + Style.space(8) : 0
+      textFormat: Text.PlainText
+      text: root.fromJira ? root.item.jira.key : ""
+      color: Util.alpha(root.tint, root.done ? 0.5 : 0.95)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+      font.bold: true
+    }
+
     Text {
       id: title
       visible: !root.editing
-      anchors.left: parent.left
-      anchors.leftMargin: root.note ? Style.space(10) : Style.space(36)
-      anchors.right: time.visible ? time.left : parent.right
+      anchors.left: key.visible ? key.right : parent.left
+      anchors.leftMargin: key.visible ? 0 : (root.note ? Style.space(10) : Style.space(36))
+      anchors.right: queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right)
       anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
@@ -81,6 +99,20 @@ Rectangle {
       font.family: Style.font.family
       font.pixelSize: Style.font.body
       font.strikeout: root.done
+    }
+
+    // Time on its way to Jira.
+    Text {
+      id: queuedMark
+      visible: root.queued && !root.editing && !root.running
+      anchors.right: time.visible ? time.left : parent.right
+      anchors.rightMargin: time.visible ? Style.space(6) : Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: "󰔟"
+      color: Util.alpha(root.fg, 0.55)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
     }
 
     Text {
@@ -166,11 +198,11 @@ Rectangle {
           onClicked: root.view.resetTask(root.item.id)
         }
         Ui.PanelActionButton {
-          visible: !root.note
+          visible: !root.note && !root.fromJira
           iconText: "󰉋"
           tooltipText: root.strings.t("task.group")
           foreground: root.picking ? root.accent : root.fg
-          onClicked: root.view.pickingId = root.picking ? "" : root.item.id
+          onClicked: root.view.pick(root.item.id)
         }
         Ui.PanelActionButton {
           visible: root.note
@@ -180,12 +212,14 @@ Rectangle {
           onClicked: root.view.copy(root.content)
         }
         Ui.PanelActionButton {
+          visible: !root.fromJira
           iconText: "󰏫"
           tooltipText: root.strings.t("item.edit")
           foreground: root.fg
           onClicked: root.view.edit(root.item.id)
         }
         Ui.PanelActionButton {
+          visible: !root.fromJira
           iconText: "󰅖"
           tooltipText: root.strings.t("item.delete")
           foreground: root.fg

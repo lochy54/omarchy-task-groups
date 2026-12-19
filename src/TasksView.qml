@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "Model.js" as Model
+import "Jira.js" as Jira
 
 // Groups down the side, the chosen group's tasks beside them, and the running
 // timer along the bottom.
@@ -17,7 +18,7 @@ Item {
   property alias input: input
   signal closeRequested()
 
-  property string chosen: "all"      // "all" | "none" | "notes" | a group's id
+  property string chosen: "all"      // "all" | "none" | "notes" | "guide" | a group's id
   property string editingId: ""
   property string pickingId: ""
   property string cursorId: ""       // the row the keyboard is on
@@ -34,19 +35,53 @@ Item {
   readonly property var tasksData: store ? store.data_ : Model.empty()
   readonly property var group: Model.find(tasksData.groups, chosen)
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: ["all", "none", "notes"].indexOf(chosen) >= 0 || group ? chosen : "all"
+  readonly property string page: ["all", "none", "notes", "guide"].indexOf(chosen) >= 0 || group ? chosen : "all"
   readonly property bool notes: page === "notes"
+  readonly property bool guide: page === "guide"
   readonly property int page_: 100 // rows shown at first, and per "show more"
   property int limit: page_
-  readonly property var capped: Model.capSections(notes ? [] : Model.sections(tasksData, page, status), limit)
+  readonly property var capped: Model.capSections(notes || guide ? [] : Model.sections(tasksData, page, status), limit)
   readonly property var sections: capped.sections
   readonly property var shownNotes: notes ? tasksData.notes.slice(0, limit) : []
   readonly property int hidden: notes ? Math.max(0, tasksData.notes.length - limit) : capped.hidden
   readonly property var running: Model.runningTask(tasksData)
-  readonly property var tally: notes ? { total: 0, done: 0, open: 0 } : Model.tally(tasksData, page)
+  readonly property var tally: notes || guide ? { total: 0, done: 0, open: 0 } : Model.tally(tasksData, page)
   readonly property bool canUndo: undoAfter !== null && undoAfter === tasksData
   readonly property color fg: Commons.Color.popups.text
   readonly property color accent: Commons.Color.accent
+
+  // ---- Jira, run by the shared Store; null with a Store of the widget's own
+  readonly property var jira: store && store.jira ? store.jira : null
+  readonly property var queuedKeys: {
+    var keys = {}
+    ;(tasksData.pendingWorklogs || []).forEach(function(w) { if (w.problem === "") keys[w.issueKey] = true })
+    return keys
+  }
+  readonly property int refusedCount: (tasksData.pendingWorklogs || []).filter(function(w) { return w.problem === "rejected" }).length
+  readonly property int waitingCount: (tasksData.pendingWorklogs || []).length - refusedCount
+  // What the line at the foot of the sidebar says, and whether it's a problem.
+  readonly property var jiraLine: {
+    var s = jira ? jira.state : "off"
+    if (s === "off") return { text: "", bad: false }
+    if (s === "setup") return { text: strings.t("jira.setup"), bad: true }
+    if (s === "error") return { text: strings.t("jira.error." + jira.problem), bad: true }
+    if (refusedCount > 0) return { text: strings.tn("jira.refusedCount", refusedCount).arg(Commons.I18n.formatNumber(refusedCount, 0)), bad: true }
+    if (tasksData.jiraQueueFull) return { text: strings.t("jira.queueFull"), bad: true }
+    if (s === "syncing") return { text: strings.t("jira.syncing"), bad: false }
+    if (waitingCount > 0) return { text: strings.tn("jira.queue", waitingCount).arg(Commons.I18n.formatNumber(waitingCount, 0)), bad: false }
+    if (tasksData.jiraHidden > 0) return { text: strings.tn("jira.hidden", tasksData.jiraHidden).arg(Commons.I18n.formatNumber(tasksData.jiraHidden, 0)), bad: true }
+    return { text: strings.t("jira.connected").arg(tasksData.jiraAccount ? tasksData.jiraAccount.displayName : ""), bad: false }
+  }
+
+  // Groups and tasks from Jira follow Jira: they aren't renamed, deleted or moved here.
+  function fromJira(id) {
+    var task = Model.find(tasksData.tasks, id)
+    return !!(task && task.jira)
+  }
+
+  function hasQueuedTime(task) {
+    return task.timeSpentSeconds > 0 && queuedKeys[Model.worklogTarget(tasksData, task)] === true
+  }
 
   // A group's colour: the theme's accent, turned round the wheel by slot.
   function tint(groupId) {
@@ -73,7 +108,7 @@ Item {
 
   function focusInput() {
     cursorId = ""
-    Qt.callLater(function() { input.forceActiveFocus() })
+    Qt.callLater(function() { (root.guide ? guideView : input).forceActiveFocus() })
   }
 
   function refocus() {
@@ -90,7 +125,7 @@ Item {
   }
 
   function goNext(step) {
-    var views = ["all"].concat(tasksData.groups.map(function(g) { return g.id }), ["none", "notes"])
+    var views = ["all"].concat(tasksData.groups.map(function(g) { return g.id }), ["none", "notes", "guide"])
     go(views[(views.indexOf(page) + step + views.length) % views.length])
   }
 
@@ -149,8 +184,13 @@ Item {
     save(Model.setStatus(tasksData, id, task.status === "done" ? "todo" : "done", Date.now()))
   }
 
+  function pick(id) {
+    pickingId = pickingId === id || fromJira(id) ? "" : id
+  }
+
   function moveTask(id, groupId) {
     pickingId = ""
+    if (fromJira(id)) return refocus()
     save(Model.setGroup(tasksData, id, groupId))
     refocus()
   }
@@ -173,12 +213,14 @@ Item {
   }
 
   function remove(id, note) {
+    if (!note && fromJira(id)) return
     leaveRow(id)
     removeWithUndo(note ? Model.removeNote(tasksData, id) : Model.removeTask(tasksData, id))
   }
 
   function removeGroup() {
     var id = page
+    if (!group || group.jira) return
     var amount = Model.tally(tasksData, id).total
     go("all")
     removeWithUndo(Model.removeGroup(tasksData, id))
@@ -192,6 +234,7 @@ Item {
   }
 
   function edit(id) {
+    if (fromJira(id)) return
     pickingId = ""
     editingId = id
   }
@@ -236,6 +279,7 @@ Item {
   // ---- dragging a task onto the sidebar
 
   function dragStart(id, text) {
+    if (fromJira(id)) return
     dragId = id
     ghostText.text = text
   }
@@ -281,7 +325,7 @@ Item {
     if (event.key === Qt.Key_Escape) root.closeRequested()
     else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier)) root.goNext(-1)
     else if (event.key === Qt.Key_Tab) root.goNext(1)
-    else if (event.modifiers & Qt.ControlModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_3 && !root.notes) root.show(Model.STATUSES[event.key - Qt.Key_1])
+    else if (event.modifiers & Qt.ControlModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_3 && !root.notes && !root.guide) root.show(Model.STATUSES[event.key - Qt.Key_1])
     else if (event.key === Qt.Key_Z && event.modifiers & Qt.ControlModifier && root.canUndo) root.undo()
     else return
     event.accepted = true
@@ -300,7 +344,7 @@ Item {
       else if (event.key === Qt.Key_Delete) root.remove(id, root.notes)
       else if (!root.notes && event.key === Qt.Key_Space) root.toggleDone(id)
       else if (!root.notes && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) root.toggleTimer(id)
-      else if (!root.notes && event.key === Qt.Key_M) root.pickingId = root.pickingId === id ? "" : id
+      else if (!root.notes && event.key === Qt.Key_M) root.pick(id)
       else event.accepted = false
     }
   }
@@ -316,7 +360,7 @@ Item {
 
     Flickable {
       anchors.fill: parent
-      anchors.bottomMargin: notesItem.height + Style.space(8)
+      anchors.bottomMargin: bottomItems.height + Style.space(8)
       contentHeight: side.height
       clip: true
       boundsBehavior: Flickable.StopAtBounds
@@ -345,6 +389,7 @@ Item {
             view: modelData.id
             width: side.width
             label: modelData.name
+            badge: modelData.jira ? modelData.jira.key : ""
             swatch: root.tint(modelData.id)
             amount: Model.tally(root.tasksData, view).open
             selected: root.page === view
@@ -401,16 +446,52 @@ Item {
       }
     }
 
-    SideItem {
-      id: notesItem
-      view: "notes"
+    Column {
+      id: bottomItems
       anchors.bottom: parent.bottom
       anchors.bottomMargin: Style.space(4)
       width: parent.width
-      label: root.strings.t("view.notes")
-      amount: root.tasksData.notes.length
-      selected: root.notes
-      onChosen: root.go(view)
+      spacing: Style.space(2)
+
+      SideItem {
+        view: "notes"
+        width: parent.width
+        label: root.strings.t("view.notes")
+        amount: root.tasksData.notes.length
+        selected: root.notes
+        onChosen: root.go(view)
+      }
+
+      SideItem {
+        view: "guide"
+        width: parent.width
+        label: root.strings.t("view.guide")
+        selected: root.guide
+        onChosen: root.go(view)
+      }
+
+      Text {
+        id: jiraStatus
+        visible: root.jiraLine.text !== ""
+        width: parent.width
+        leftPadding: Style.space(10)
+        rightPadding: Style.space(6)
+        topPadding: Style.space(4)
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
+        elide: Text.ElideRight
+        text: root.jiraLine.text
+        color: root.jiraLine.bad ? Commons.Color.urgent : Util.alpha(root.fg, 0.55)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.go("guide")
+        }
+      }
     }
   }
 
@@ -427,8 +508,21 @@ Item {
 
   // ---- the chosen group
 
+  GuideView {
+    id: guideView
+    visible: root.guide
+    anchors.left: divider.right
+    anchors.leftMargin: Style.space(16)
+    anchors.right: parent.right
+    anchors.top: parent.top
+    anchors.bottom: footer.top
+    store: root.store
+    strings: root.strings
+  }
+
   Item {
     id: main
+    visible: !root.guide
     anchors.left: divider.right
     anchors.leftMargin: Style.space(16)
     anchors.right: parent.right
@@ -459,7 +553,7 @@ Item {
 
       Row {
         id: groupActions
-        visible: root.group !== null && !root.renaming
+        visible: root.group !== null && !root.group.jira && !root.renaming
         opacity: headHover.hovered ? 1 : 0.4
         anchors.left: heading.right
         anchors.leftMargin: Style.space(8)
