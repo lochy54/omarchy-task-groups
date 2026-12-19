@@ -11,12 +11,16 @@ var MAX_GROUPS = 50
 var MAX_TASKS = 2000
 var MAX_NOTES = 500
 var MAX_SECONDS = 10 * 366 * 24 * 3600
+var MAX_WORKLOGS = 500
+var JIRA_KEY = /^[A-Z][A-Z0-9_]*-\d{1,12}$/
+var JIRA_ID = /^\d{1,20}$/
+var JIRA_CATEGORIES = ["new", "indeterminate", "done"]
 
 function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
 }
 
-function empty() { return { version: 1, groups: [], tasks: [], notes: [] } }
+function empty() { return { version: 1, groups: [], tasks: [], notes: [], pendingWorklogs: [] } }
 
 function clean(text, max) { return String(text === undefined || text === null ? "" : text).trim().slice(0, max) }
 
@@ -51,13 +55,13 @@ function parse(text) {
   var raw
   try { raw = JSON.parse(text) } catch (e) { return null }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
-  var keys = ["groups", "tasks", "notes"]
+  var keys = ["groups", "tasks", "notes", "pendingWorklogs"]
   for (var k = 0; k < keys.length; k++)
     if (raw[keys[k]] !== undefined && !Array.isArray(raw[keys[k]])) return null
 
   var data = Object.assign(empty(), raw)
   data.groups = unique(data.groups, function(g) { return cleanName(g.name) })
-    .map(function(g) { return Object.assign({}, g, { id: cleanId(g.id), name: cleanName(g.name) }) })
+    .map(function(g) { return withJira(Object.assign({}, g, { id: cleanId(g.id), name: cleanName(g.name) }), cleanGroupJira(g.jira)) })
   var slots = {}
   data.groups.forEach(function(g) {
     if (!(g.slot >= 0 && g.slot < 1000 && g.slot === Math.floor(g.slot)) || slots[g.slot]) g.slot = -1
@@ -70,7 +74,7 @@ function parse(text) {
     var timer = t.timer && typeof t.timer === "object" ? t.timer : {}
     var started = cleanTime(timer.lastStartedAt)
     var status = STATUSES.indexOf(t.status) >= 0 ? t.status : "todo"
-    return Object.assign({}, t, {
+    return withJira(Object.assign({}, t, {
       id: cleanId(t.id),
       title: clean(t.title, MAX_TEXT),
       status: status,
@@ -78,16 +82,50 @@ function parse(text) {
       createdAt: cleanTime(t.createdAt),
       completedAt: status === "done" ? cleanTime(t.completedAt) : null,
       timeSpentSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.timeSpentSeconds)) || 0)),
+      unloggedSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.unloggedSeconds)) || 0)),
       timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
-    })
+    }), cleanTaskJira(t.jira))
   })
   data.notes = unique(data.notes, function(n) { return clean(n.text, MAX_TEXT) })
     .map(function(n) { return Object.assign({}, n, { id: cleanId(n.id), text: clean(n.text, MAX_TEXT), createdAt: cleanTime(n.createdAt) }) })
   // Two timers can't run at once; keep the latest.
   var running = data.tasks.filter(function(t) { return t.timer.isRunning })
   running.sort(function(a, b) { return Date.parse(b.timer.lastStartedAt) - Date.parse(a.timer.lastStartedAt) })
-  running.slice(1).forEach(function(t) { stop(t, Date.parse(running[0].timer.lastStartedAt)) })
+  running.slice(1).forEach(function(t) { stop(null, t, Date.parse(running[0].timer.lastStartedAt)) })
+
+  data.pendingWorklogs = unique(data.pendingWorklogs, function(w) {
+    return JIRA_KEY.test(w.issueKey) && cleanTime(w.started) !== null && w.seconds >= 60 && w.seconds <= MAX_SECONDS
+  }).slice(0, MAX_WORKLOGS).map(function(w) {
+    return {
+      id: cleanId(w.id), issueKey: w.issueKey, started: w.started, seconds: Math.floor(w.seconds),
+      attempts: Math.min(1000, Math.max(0, Math.floor(Number(w.attempts)) || 0)),
+      sendingSince: cleanTime(w.sendingSince), problem: w.problem === "rejected" ? "rejected" : ""
+    }
+  })
+  var account = data.jiraAccount
+  data.jiraAccount = account && typeof account === "object" && typeof account.accountId === "string"
+    && account.accountId.length > 0 && account.accountId.length <= 128
+    ? { accountId: account.accountId, displayName: clean(account.displayName, 100) } : null
+  data.jiraHidden = Math.min(1000, Math.max(0, Math.floor(Number(data.jiraHidden)) || 0))
+  data.jiraQueueFull = data.jiraQueueFull === true
   return data
+}
+
+// A record's `jira` link, or none when it isn't one.
+function withJira(record, jira) {
+  if (jira) record.jira = jira
+  else delete record.jira
+  return record
+}
+
+function cleanGroupJira(j) {
+  if (!j || typeof j !== "object" || !JIRA_KEY.test(j.key) || !JIRA_ID.test(j.id)) return null
+  return { key: j.key, id: j.id, mine: j.mine === true }
+}
+
+function cleanTaskJira(j) {
+  if (!j || typeof j !== "object" || !JIRA_KEY.test(j.key) || !JIRA_ID.test(j.id)) return null
+  return { key: j.key, id: j.id, seen: JIRA_CATEGORIES.indexOf(j.seen) >= 0 ? j.seen : "new" }
 }
 
 // UTF-8 length of a string.
@@ -172,6 +210,7 @@ function merge(base, local, remote) {
   result.groups = mergeEntities(base.groups, local.groups, remote.groups)
   result.tasks = mergeEntities(base.tasks, local.tasks, remote.tasks)
   result.notes = mergeEntities(base.notes, local.notes, remote.notes)
+  result.pendingWorklogs = mergeEntities(base.pendingWorklogs, local.pendingWorklogs, remote.pendingWorklogs)
 
   // Each side may have started a timer: the later start wins.
   var running = result.tasks.filter(function(t) { return t.timer.isRunning })
@@ -182,7 +221,7 @@ function merge(base, local, remote) {
   })
   if (running.length > 1) {
     var stopAt = Date.parse(running[0].timer.lastStartedAt) || 0
-    running.slice(1).forEach(function(t) { stop(t, stopAt) })
+    running.slice(1).forEach(function(t) { stop(result, t, stopAt) })
   }
 
   // A task moved into a group the other side deleted goes ungrouped.
@@ -213,10 +252,11 @@ function freeSlot(groups) {
   return slot
 }
 
+// Manual groups only: an epic's group may share a manual group's name.
 function groupNamed(data, name) {
   var wanted = cleanName(name).toLowerCase()
   for (var i = 0; i < data.groups.length; i++)
-    if (data.groups[i].name.toLowerCase() === wanted) return data.groups[i]
+    if (!data.groups[i].jira && data.groups[i].name.toLowerCase() === wanted) return data.groups[i]
   return null
 }
 
@@ -225,14 +265,21 @@ function addGroup(data, name, id) {
   return change(data, function(d) { d.groups.push({ id: id, name: cleanName(name), slot: freeSlot(d.groups) }) })
 }
 
+// Groups and tasks from Jira change only on Jira: these leave them alone.
+function fromJira(list, id) {
+  var x = find(list, id)
+  return !!(x && x.jira)
+}
+
 function renameGroup(data, id, name) {
   var same = groupNamed(data, name)
-  if (!cleanName(name) || (same && same.id !== id)) return data
+  if (!cleanName(name) || (same && same.id !== id) || fromJira(data.groups, id)) return data
   return change(data, function(d) { var g = find(d.groups, id); if (g) g.name = cleanName(name) })
 }
 
 // The group's tasks go with it.
 function removeGroup(data, id) {
+  if (fromJira(data.groups, id)) return data
   return change(data, function(d) {
     d.groups = without(d.groups, id)
     d.tasks = d.tasks.filter(function(t) { return t.groupId !== id })
@@ -252,15 +299,17 @@ function addTask(data, title, groupId, id, nowMs) {
 }
 
 function editTask(data, id, title) {
-  if (!clean(title, MAX_TEXT)) return data
+  if (!clean(title, MAX_TEXT) || fromJira(data.tasks, id)) return data
   return change(data, function(d) { var t = find(d.tasks, id); if (t) t.title = clean(title, MAX_TEXT) })
 }
 
 function removeTask(data, id) {
+  if (fromJira(data.tasks, id)) return data
   return change(data, function(d) { d.tasks = without(d.tasks, id) })
 }
 
 function setGroup(data, id, groupId) {
+  if (fromJira(data.tasks, id)) return data
   return change(data, function(d) {
     var t = find(d.tasks, id)
     if (t) t.groupId = find(d.groups, groupId) ? groupId : ""
@@ -274,16 +323,50 @@ function spent(task, nowMs) {
   return total
 }
 
-function stop(task, nowMs) {
-  task.timeSpentSeconds = spent(task, nowMs)
+// The issue a task's time is logged on: its own, or its epic's for a task
+// added by hand in an epic's group. "" logs nothing.
+function worklogTarget(data, task) {
+  if (task.jira) return task.jira.key
+  var group = task.groupId ? find(data.groups, task.groupId) : null
+  return group && group.jira ? group.jira.key : ""
+}
+
+// Stops a task's timer. With data, a session on a Jira-linked task is queued
+// as a worklog in whole minutes; the seconds left over wait in
+// unloggedSeconds for the next session.
+function stop(data, task, nowMs) {
+  var running = task.timer && task.timer.isRunning
+  var started = running ? task.timer.lastStartedAt : null
+  var before = task.timeSpentSeconds || 0
+  task.timeSpentSeconds = Math.min(MAX_SECONDS, spent(task, nowMs))
   task.timer = { isRunning: false, lastStartedAt: null }
+  if (!data || !running) return
+  var issueKey = worklogTarget(data, task)
+  if (!issueKey) return
+  var total = Math.min(MAX_SECONDS, task.timeSpentSeconds - before + (task.unloggedSeconds || 0))
+  var seconds = Math.floor(total / 60) * 60
+  if (!data.pendingWorklogs) data.pendingWorklogs = []
+  if (seconds < 60) {
+    task.unloggedSeconds = total
+    return
+  }
+  if (data.pendingWorklogs.length >= MAX_WORKLOGS) {
+    data.jiraQueueFull = true
+    task.unloggedSeconds = total
+    return
+  }
+  data.pendingWorklogs.push({
+    id: issueKey + "@" + started, issueKey: issueKey, started: started, seconds: seconds,
+    attempts: 0, sendingSince: null, problem: ""
+  })
+  task.unloggedSeconds = total - seconds
 }
 
 function setStatus(data, id, status, nowMs) {
   return change(data, function(d) {
     var t = find(d.tasks, id)
     if (!t) return
-    stop(t, nowMs)
+    stop(d, t, nowMs)
     t.status = status
     t.completedAt = status === "done" ? new Date(nowMs).toISOString() : null
   })
@@ -295,7 +378,7 @@ function toggleTimer(data, id, nowMs) {
     var t = find(d.tasks, id)
     if (!t || t.status === "done") return
     var start = !t.timer.isRunning
-    d.tasks.forEach(function(x) { if (x.timer.isRunning) stop(x, nowMs) })
+    d.tasks.forEach(function(x) { if (x.timer.isRunning) stop(d, x, nowMs) })
     if (!start) return
     t.status = "in_progress"
     t.timer = { isRunning: true, lastStartedAt: new Date(nowMs).toISOString() }
