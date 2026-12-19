@@ -27,6 +27,8 @@ Item {
   property double pauseUntil: 0      // backing off after 429 or 5xx
   property int failures: 0
   property var account: null
+  property string tokenStamp: ""     // the token file's mtime and size, last seen
+  property string settingsSeen: ""
 
   // off: turned off in settings. setup: a setting or the token isn't right.
   readonly property string state: !check.on ? "off"
@@ -42,6 +44,13 @@ Item {
 
   onSettingsChanged: {
     account = null
+    // New settings deserve a try at once, even after Jira refused the old ones.
+    var seen = JSON.stringify(check)
+    if (seen !== settingsSeen) {
+      settingsSeen = seen
+      pauseUntil = 0
+      failures = 0
+    }
     checkToken()
   }
 
@@ -52,6 +61,8 @@ Item {
       return
     }
     if (check.problems.length > 0 || tokenState !== "") return checkToken()
+    // Refused credentials are tried again only once the token file changes.
+    if (problem === "auth" && Date.now() < pauseUntil) return checkToken()
     if (Date.now() < pauseUntil || !store.ready || store.readOnly) return
     busy = true
     if (account) searchAll()
@@ -150,7 +161,10 @@ Item {
 
   function failed(reply) {
     problem = reply.problem || "reply"
-    if (problem === "rate" || problem === "server" || problem === "network") {
+    // Atlassian asks for a CAPTCHA after repeated failed logins, which stops
+    // the API until you sign in on the web: wait for a new token or settings.
+    if (problem === "auth") pauseUntil = Date.now() + 3600 * 1000
+    else if (problem === "rate" || problem === "server" || problem === "network") {
       failures++
       var wait = reply.retryAfter > 0 ? reply.retryAfter : Math.min(600, 30 * Math.pow(2, failures - 1))
       pauseUntil = Date.now() + (wait + Math.random() * 5) * 1000
@@ -247,13 +261,22 @@ Item {
 
   Process {
     id: tokenCheck
-    command: ["sh", "-c", "stat -L -c '%a %u' -- \"$1\" 2>/dev/null; echo; id -u", "sh", root.tokenPath]
+    // Three lines: mode and owner, mtime and size, the user's uid.
+    command: ["sh", "-c", "printf '%s\\n' \"$(stat -L -c '%a %u' -- \"$1\" 2>/dev/null)\" \"$(stat -L -c '%Y %s' -- \"$1\" 2>/dev/null)\" \"$(id -u)\"", "sh", root.tokenPath]
     stdout: StdioCollector {
       onStreamFinished: {
         var lines = text.split("\n")
+        // The first look is no change: it's the file the last request read.
+        var changed = root.tokenStamp !== "" && lines[1] !== root.tokenStamp
+        root.tokenStamp = lines[1] || ""
         // A token that Jira or the helper refused ("bad") is tried again
         // here, so fixing the file is picked up within 30 seconds.
-        root.tokenState = Jira.tokenProblem(lines[0], (lines[lines.length - 2] || "").trim())
+        root.tokenState = Jira.tokenProblem(lines[0], (lines[2] || "").trim())
+        if (root.problem === "auth") {
+          if (!changed) return
+          root.pauseUntil = 0
+          root.failures = 0
+        }
         if (root.tokenState === "") root.syncNow()
       }
     }
@@ -263,7 +286,7 @@ Item {
     interval: 30000
     repeat: true
     running: root.check.on
-    onTriggered: root.state === "setup" ? root.checkToken() : root.syncNow()
+    onTriggered: root.state === "setup" || root.problem === "auth" ? root.checkToken() : root.syncNow()
   }
 
   Component.onCompleted: checkToken()

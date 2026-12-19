@@ -10,6 +10,8 @@
 //   jira-send   a 5-minute session on a Jira task is sent as one worklog
 //   jira-retry  the first POST times out; the next round finds it already in
 //               Jira's worklogs and doesn't post again
+//   jira-auth   after Jira refuses the token, polls leave Jira alone until the
+//               token file changes
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -201,6 +203,43 @@ ShellRoot {
       }
     }
   }
+
+  // ---- jira-auth: the fake answers /myself with 401.
+  property int authStep: 0
+  Process {
+    id: newToken
+    // A token saved again: same name, a later modification time.
+    command: ["sh", "-c", "touch -d @$(( $(date +%s) + 10 )) \"$1\"", "sh", Quickshell.env("XDG_CONFIG_HOME") + "/omarchy-task-groups/jira-token"]
+  }
+  Timer {
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-auth" && a.ready
+    onTriggered: {
+      shell.authStep++
+      if (shell.authStep === 1) {
+        a.applySettings(shell.jiraSettings)
+        a.jira.syncNow()
+      } else if (shell.authStep === 2) {
+        shell.authFirst = shell.fakeRequests("GET myself").length
+        a.jira.checkToken() // what each 30-second poll does now
+        a.jira.syncNow()    // and what opening the panel does
+      } else if (shell.authStep === 4) {
+        shell.authPolled = shell.fakeRequests("GET myself").length
+        newToken.running = true
+      } else if (shell.authStep === 5) {
+        a.jira.checkToken()
+      } else if (shell.authStep === 7) {
+        stop()
+        var after = shell.fakeRequests("GET myself").length
+        var good = shell.authFirst === 1 && shell.authPolled === 1 && after === 2 && a.jira.problem === "auth"
+        shell.finish(good, ["requests: first=" + shell.authFirst + " after polls=" + shell.authPolled
+          + " after the token changed=" + after + " problem=" + a.jira.problem])
+      }
+    }
+  }
+  property int authFirst: -1
+  property int authPolled: -1
 
   // ---- large: run.sh leaves a file past Model.MAX_BYTES.
   Timer {

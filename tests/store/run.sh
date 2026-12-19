@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in race fail large merge jira jira-send jira-retry; do
+for scenario in race fail large merge jira jira-send jira-retry jira-auth; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
@@ -20,7 +20,8 @@ for scenario in race fail large merge jira jira-send jira-retry; do
     if [ "$scenario" = jira-retry ]; then
       echo TIMEOUT > "$fake/post.1"
       printf '%s\n' 200 '{"worklogs":[{"author":{"accountId":"acc-1"},"started":"2026-12-19T09:00:00.000+0000","timeSpentSeconds":300}]}' > "$fake/get"
-    fi ;;
+    fi
+    [ "$scenario" = jira-auth ] && printf '%s\n' 401 '{}' > "$fake/myself" ;;
   esac
   if [ "$scenario" = large ]; then
     mkdir -m 700 "$work/data/omarchy-task-groups"

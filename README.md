@@ -83,7 +83,7 @@ The line at the bottom of the sidebar says how Jira is doing; click it to open G
 | Message | What to do |
 | --- | --- |
 | Finish the setup in Guide | A step in Guide isn't ticked. It says what's missing. |
-| Jira refused the email or token | Check the email, and paste the token again with nothing else in the file. A token with scopes doesn't work here. |
+| Jira refused the email or token | Check the email, and paste the token again with nothing else in the file. A token with scopes doesn't work here. Until you change the token file or the settings, Task Groups stops asking, so Atlassian doesn't lock your account behind a CAPTCHA. |
 | Can't reach Jira; retrying | No network, or the site is wrong. Nothing is lost: worklogs wait. |
 | Jira asked to slow down; retrying | Jira's rate limit. Task Groups waits as long as Jira asks. |
 | Worklogs refused, see Guide | Jira turned a worklog down, usually because the issue is closed or you can't log work on it. Guide lists them; discard them there. |
@@ -114,7 +114,7 @@ Your tasks are stored in `~/.local/share/omarchy-task-groups/tasks.json`.
 - every 30 seconds and when you open the panel, your epics and tasks: `POST /rest/api/3/search/jql` (a search, which changes nothing);
 - each timer session, the worklog: `POST /rest/api/3/issue/<key>/worklog`, and `GET` of that issue's worklogs when an earlier try may have gone through.
 
-The token is read from `~/.config/omarchy-task-groups/jira-token` only if the file is yours and no one else can read it. It is handed to `curl` on its standard input, so it never appears in a process list, and it is never written to `shell.json`, `tasks.json` or a log. Each request times out after 15 seconds and reads at most 1 MB. After errors the plugin backs off, up to 10 minutes.
+The token is read from `~/.config/omarchy-task-groups/jira-token` only if the file is yours and no one else can read it. It is handed to `curl` on its standard input, so it never appears in a process list, and it is never written to `shell.json`, `tasks.json` or a log. Each request times out after 15 seconds and reads at most 1 MB. After errors the plugin backs off, up to 10 minutes; after Jira refuses the email or token, it waits until you change one of them.
 
 The plugin's service owns the tasks file, and the bar on every monitor shares it. Every save is a read-modify-write under a lock (`tasks.lock`, next to the file), so a writer never replaces a version it hasn't read. The file is read by a helper process, never by blocking the shell. If a save fails (a full disk, a read-only folder), your changes stay in the panel, a message says so, and saving is retried every few seconds.
 
@@ -140,7 +140,7 @@ Omarchy 4.5 or newer. Jira uses `curl`, which Omarchy includes.
 node --test tests/
 ```
 
-In a graphical session, `tests/store/run.sh` runs the real store in Quickshell: three stores saving over one file at once (no edit may be lost), a failed save that is retried, a file past the size limit, edits that pass the limits only once merged, and three Jira runs against a stand-in for Jira: a sync, a worklog sent, and a worklog whose first request timed out (it must reach Jira exactly once).
+In a graphical session, `tests/store/run.sh` runs the real store in Quickshell: three stores saving over one file at once (no edit may be lost), a failed save that is retried, a file past the size limit, edits that pass the limits only once merged, and four Jira runs against a stand-in for Jira: a sync, a worklog sent, a worklog whose first request timed out (it must reach Jira exactly once), and a refused token (Jira must not be asked again until the token file changes).
 
 ## License
 
