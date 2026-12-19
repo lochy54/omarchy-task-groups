@@ -189,6 +189,17 @@ test("interleaved saves keep every edit", () => {
   assert.equal(file.notes.length, 30)
 })
 
+// A Store compares what it holds with what it reads back; data made by the
+// Model must read back the same, or Stores never agree they're in step.
+test("data survives a write and read back unchanged", () => {
+  let d = M.addGroup(M.empty(), "G", "g1")
+  d = M.addTask(d, "a", "g1", "t1", T)
+  d = M.addNote(d, "n", "n1", T)
+  d = M.toggleTimer(d, "t1", T)
+  assert.ok(M.same(d, M.parse(M.serialize(d))))
+  assert.ok(M.same(M.empty(), M.parse(M.serialize(M.empty()))))
+})
+
 test("markup stays literal text", () => {
   const evil = '<img src="https://example.invalid/t">'
   assert.equal(M.addTask(M.empty(), evil, "", "t", T).tasks[0].title, evil)

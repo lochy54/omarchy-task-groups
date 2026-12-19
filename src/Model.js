@@ -20,7 +20,10 @@ function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
 }
 
-function empty() { return { version: 1, groups: [], tasks: [], notes: [], pendingWorklogs: [] } }
+// Every field parse() fills in, so new data reads back exactly as it was.
+function empty() {
+  return { version: 1, groups: [], tasks: [], notes: [], pendingWorklogs: [], jiraAccount: null, jiraHidden: 0, jiraQueueFull: false }
+}
 
 function clean(text, max) { return String(text === undefined || text === null ? "" : text).trim().slice(0, max) }
 
@@ -293,7 +296,7 @@ function addTask(data, title, groupId, id, nowMs) {
       id: id, title: clean(title, MAX_TEXT), status: "todo",
       groupId: find(d.groups, groupId) ? groupId : "",
       createdAt: new Date(nowMs).toISOString(), completedAt: null,
-      timeSpentSeconds: 0, timer: { isRunning: false, lastStartedAt: null }
+      timeSpentSeconds: 0, unloggedSeconds: 0, timer: { isRunning: false, lastStartedAt: null }
     })
   })
 }
