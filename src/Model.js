@@ -20,7 +20,7 @@ var MAX_COMMENT = 250
 var MAX_DETAIL = 300   // of what Jira says about a task it refused
 var FILL_KEY = /^[A-Za-z][A-Za-z0-9_]{0,60}$/
 var FILL_VALUE = /^[A-Za-z0-9_:.-]{1,128}$/
-var MAX_HELD = 10      // other accounts' unsent time and comment kept on a task
+var MAX_HELD = 10      // drafts for other issues kept on a task
 
 function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
@@ -88,7 +88,7 @@ function parse(text) {
     var timer = t.timer && typeof t.timer === "object" ? t.timer : {}
     var started = cleanTime(timer.lastStartedAt)
     var status = STATUSES.indexOf(t.status) >= 0 ? t.status : "todo"
-    return withCreate(withHeld(withJira(Object.assign({}, t, {
+    return withCreate(withDrafts(withJira(Object.assign({}, t, {
       id: cleanId(t.id),
       title: clean(t.title, MAX_TEXT),
       status: status,
@@ -99,7 +99,7 @@ function parse(text) {
       unloggedSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.unloggedSeconds)) || 0)),
       comment: cleanLine(t.comment, MAX_COMMENT),
       timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
-    }), cleanTaskJira(t.jira)), t.held), epics[t.groupId] ? t.create : null)
+    }), cleanTaskJira(t.jira)), t.draftOf, t.held), epics[t.groupId] ? t.create : null)
   })
   data.notes = unique(data.notes, function(n) { return clean(n.text, MAX_TEXT) })
     .map(function(n) { return Object.assign({}, n, { id: cleanId(n.id), text: clean(n.text, MAX_TEXT), createdAt: cleanTime(n.createdAt) }) })
@@ -135,16 +135,27 @@ function withJira(record, jira) {
   return record
 }
 
-// What a task holds for other accounts (see Jira.js's switchDrafts), or none.
-function withHeld(task, held) {
+// The issue a draft was made on. One that doesn't say (from 1.4.1 or older) is
+// a Jira task's own; any other matches no issue, and is never sent.
+function cleanOrigin(o, task) {
+  if (o && typeof o === "object" && JIRA_KEY.test(o.issueKey))
+    return { site: cleanSite(o.site), accountId: cleanAccountId(o.accountId), issueKey: o.issueKey }
+  return task && task.jira ? null : { site: "", accountId: "", issueKey: "" }
+}
+
+// A task's drafts: which issue its own is for, and those held for others (see
+// settle). Neither is there without a draft.
+function withDrafts(task, draftOf, held) {
   held = (Array.isArray(held) ? held : []).filter(function(h) { return h && typeof h === "object" }).map(function(h) {
-    return {
-      site: cleanSite(h.site), accountId: cleanAccountId(h.accountId),
+    return Object.assign(cleanOrigin(h, null), {
       seconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(h.seconds)) || 0)), comment: cleanLine(h.comment, MAX_COMMENT)
-    }
+    })
   }).filter(function(h) { return h.seconds > 0 || h.comment }).slice(-MAX_HELD)
   if (held.length > 0) task.held = held
   else delete task.held
+  var origin = hasDraft(task) ? cleanOrigin(draftOf, task) : null
+  if (origin) task.draftOf = origin
+  else delete task.draftOf
   return task
 }
 
@@ -399,13 +410,19 @@ function removeTask(data, id) {
   return change(data, function(d) { d.tasks = without(d.tasks, id) })
 }
 
-function setGroup(data, id, groupId) {
+// With the timer running, the session is split: the time so far stays with the
+// epic it was spent on.
+function setGroup(data, id, groupId, nowMs) {
   if (fromJira(data.tasks, id)) return data
   return change(data, function(d) {
     var t = find(d.tasks, id)
     if (!t || t.groupId === groupId) return
+    var running = t.timer.isRunning && worklogTarget(d, t) !== ""
+    if (running) stop(d, t, nowMs)
     t.groupId = find(d.groups, groupId) ? groupId : ""
     dropCreate(d, t)
+    if (running) t.timer = { isRunning: true, lastStartedAt: new Date(nowMs).toISOString() }
+    settle(d, t)
   })
 }
 
@@ -447,6 +464,43 @@ function issueUrl(data, key) {
   return site && JIRA_KEY.test(key) ? "https://" + site + "/browse/" + key : ""
 }
 
+// A task's draft is what isn't queued yet: leftover seconds and a comment. It
+// belongs to the issue it was made on, on one site and account.
+function hasDraft(task) { return task.unloggedSeconds > 0 || !!task.comment }
+
+function originOf(data, task) {
+  var key = worklogTarget(data, task), account = data.jiraAccount
+  return key ? { site: account ? account.site : "", accountId: account ? account.accountId : "", issueKey: key } : null
+}
+
+function sameOrigin(a, b) { return !!a.issueKey && a.site === b.site && a.accountId === b.accountId && a.issueKey === b.issueKey }
+
+// Before a task's draft is used: one made on another issue is put aside in
+// `held`, and one held for this issue comes back. Outside any epic it just
+// stays.
+function settle(data, task) {
+  var here = originOf(data, task)
+  if (!here) return
+  var held = task.held || []
+  if (hasDraft(task)) {
+    var from = task.draftOf || (task.jira ? here : cleanOrigin(null, null))
+    if (sameOrigin(from, here)) return
+    held = held.concat([Object.assign({}, from, { seconds: task.unloggedSeconds, comment: task.comment })])
+  }
+  var back = held.filter(function(h) { return sameOrigin(h, here) })[0]
+  held = held.filter(function(h) { return h !== back })
+  setDraft(task, here, back ? back.seconds : 0, back ? back.comment : "")
+  if (held.length > 0) task.held = held.slice(-MAX_HELD)
+  else delete task.held
+}
+
+function setDraft(task, origin, seconds, comment) {
+  task.unloggedSeconds = seconds
+  task.comment = comment || ""
+  if (hasDraft(task)) task.draftOf = origin
+  else delete task.draftOf
+}
+
 // Stops a task's timer. With data, a session on a Jira-linked task is queued
 // as a worklog in whole minutes; the seconds left over wait in
 // unloggedSeconds for the next session. The worklog keeps the site and the
@@ -460,29 +514,26 @@ function stop(data, task, nowMs) {
   if (!data || !running) return
   var issueKey = worklogTarget(data, task)
   if (!issueKey) return
+  settle(data, task)
+  var origin = originOf(data, task)
   var total = Math.min(MAX_SECONDS, task.timeSpentSeconds - before + (task.unloggedSeconds || 0))
   var seconds = Math.floor(total / 60) * 60
   if (!data.pendingWorklogs) data.pendingWorklogs = []
-  if (seconds < 60) {
-    task.unloggedSeconds = total
-    return
-  }
+  if (seconds < 60) return setDraft(task, origin, total, task.comment)
   if (data.pendingWorklogs.length >= MAX_WORKLOGS) {
     data.jiraQueueFull = true
-    task.unloggedSeconds = total
-    return
+    return setDraft(task, origin, total, task.comment)
   }
   var entry = {
     id: issueKey + "@" + started, issueKey: issueKey, started: started, seconds: seconds,
     attempts: 0, sendingSince: null, problem: "",
-    site: data.jiraAccount ? data.jiraAccount.site : "", accountId: data.jiraAccount ? data.jiraAccount.accountId : "",
+    site: origin.site, accountId: origin.accountId,
     comment: task.comment || ""
   }
   // Once the task is made in Jira, its time goes there instead.
   if (task.create) entry.taskId = task.id
   data.pendingWorklogs.push(entry)
-  task.unloggedSeconds = total - seconds
-  task.comment = ""
+  setDraft(task, origin, total - seconds, "")
 }
 
 // A Jira task's status changes only once Jira says so (Jira.js's moved).
@@ -505,7 +556,13 @@ function pauseTask(data, id, nowMs) {
 
 // What the session was about, sent with its worklog.
 function setComment(data, id, text) {
-  return change(data, function(d) { var t = find(d.tasks, id); if (t) t.comment = cleanLine(text, MAX_COMMENT) })
+  return change(data, function(d) {
+    var t = find(d.tasks, id)
+    var origin = t ? originOf(d, t) : null
+    if (!origin) return
+    settle(d, t)
+    setDraft(t, origin, t.unloggedSeconds, cleanLine(text, MAX_COMMENT))
+  })
 }
 
 // One timer runs at a time; starting a to-do task of your own puts it in
@@ -517,6 +574,7 @@ function toggleTimer(data, id, nowMs) {
     var start = !t.timer.isRunning
     d.tasks.forEach(function(x) { if (x.timer.isRunning) stop(d, x, nowMs) })
     if (!start) return
+    settle(d, t)
     if (!t.jira) t.status = "in_progress"
     t.timer = { isRunning: true, lastStartedAt: new Date(nowMs).toISOString() }
   })

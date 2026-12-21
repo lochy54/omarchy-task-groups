@@ -175,7 +175,7 @@ test("an epic that goes leaves its task's unsent seconds and comment", () => {
   assert.deepEqual(draft(d), ["", 40, "called the client"])
   assert.equal(d.pendingWorklogs.length, 0)
   // Back in an epic, they go out with the next session.
-  d = M.setGroup(J.sync(d, [epic(1, "Website")], [], me, NOW + 50000), "m1", "jira-1")
+  d = M.setGroup(J.sync(d, [epic(1, "Website")], [], me, NOW + 50000), "m1", "jira-1", NOW + 50000)
   d = M.pauseTask(M.toggleTimer(d, "m1", NOW + 60000), "m1", NOW + 80000)
   assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.issueKey, w.seconds, w.comment]), [["PRJ-1", 60, "called the client"]])
 })
@@ -187,25 +187,64 @@ test("an epic that goes with the queue full leaves the time on its task", () => 
   assert.deepEqual(draft(d), ["", 600, "called the client"])
 })
 
+const logged = d => plain(d.pendingWorklogs).map(w => [w.site, w.issueKey, w.seconds, w.comment])
+const session = (d, from, seconds) => M.pauseTask(M.toggleTimer(d, "m1", from), "m1", from + seconds * 1000)
+
 test("unsent seconds and comments wait for their own site and account", () => {
   const other = { ...me, site: "other.atlassian.net" }
-  const away = [d => J.sync(d, [epic(1, "Theirs")], [], other, NOW + 40000),
-    d => J.sync(J.forget(d, NOW + 40000), [epic(1, "Theirs")], [], other, NOW + 40000),
-    // Moved out of the epic before the switch.
-    d => J.sync(M.setGroup(M.pauseTask(d, "m1", NOW + 40000), "m1", ""), [epic(1, "Theirs")], [], other, NOW + 40000)]
-  for (const go of away) {
-    let d = go(withDraft())
-    assert.deepEqual(draft(d), ["", 0, ""])
-    d = M.setGroup(d, "m1", "jira-1")
-    d = M.pauseTask(M.toggleTimer(d, "m1", NOW + 60000), "m1", NOW + 150000)
-    assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.site, w.seconds, w.comment]), [[other.site, 60, ""]])
+  const theirs = d => J.sync(d, [epic(1, "Theirs")], [], other, NOW + 40000)
+  // The last one is moved out of the epic before the switch.
+  for (const go of [theirs, d => theirs(J.forget(d, NOW + 40000)), d => theirs(M.setGroup(M.pauseTask(d, "m1", NOW + 40000), "m1", "", NOW + 40000))]) {
+    // The same key on the other site is another issue.
+    let d = M.setGroup(go(withDraft()), "m1", "jira-1", NOW + 50000)
+    assert.deepEqual(draft(d), ["jira-1", 0, ""])
+    d = session(d, NOW + 60000, 90)
+    assert.deepEqual(logged(d), [[other.site, "PRJ-1", 60, ""]])
     assert.ok(M.same(M.parse(M.serialize(d)), d))
-    // Each side gets its own back.
-    d = J.sync(d, [epic(1, "Website")], [], me, NOW + 200000)
-    assert.deepEqual(draft(d), ["", 40, "called the client"])
-    d = J.sync(d, [epic(1, "Theirs")], [], other, NOW + 200000)
-    assert.deepEqual(draft(d), ["", 30, ""])
+    d = M.setGroup(J.sync(d, [epic(1, "Website")], [], me, NOW + 200000), "m1", "jira-1", NOW + 200000)
+    assert.deepEqual(draft(d), ["jira-1", 40, "called the client"])
+    d = M.setGroup(J.sync(d, [epic(1, "Theirs")], [], other, NOW + 200000), "m1", "jira-1", NOW + 200000)
+    assert.deepEqual(draft(d), ["jira-1", 30, ""])
   }
+})
+
+test("unsent seconds and comments wait for their own issue", () => {
+  const both = [epic(1, "Website"), epic(2, "Shop")]
+  const ways = [
+    // Its epic went, and it was put in another.
+    d => J.sync(J.sync(d, [epic(2, "Shop")], [], me, NOW + 40000), both, [], me, NOW + 41000),
+    // Moved by hand, paused or with the timer running.
+    d => J.sync(M.pauseTask(d, "m1", NOW + 40000), both, [], me, NOW + 41000),
+    d => M.pauseTask(M.setGroup(J.sync(d, both, [], me, NOW + 1000), "m1", "", NOW + 40000), "m1", NOW + 41000)
+  ]
+  for (const go of ways) {
+    let d = M.setGroup(go(withDraft()), "m1", "jira-2", NOW + 50000)
+    assert.deepEqual(draft(d), ["jira-2", 0, ""])
+    assert.ok(M.same(M.parse(M.serialize(d)), d))
+    d = session(d, NOW + 60000, 60)
+    assert.deepEqual(logged(d), [[me.site, "PRJ-2", 60, ""]])
+    d = session(M.setGroup(d, "m1", "jira-1", NOW + 200000), NOW + 200000, 20)
+    assert.deepEqual(logged(d)[1], [me.site, "PRJ-1", 60, "called the client"])
+  }
+})
+
+test("moving a task with its timer running splits the session between the epics", () => {
+  let d = M.setGroup(J.sync(withDraft(), [epic(1, "Website"), epic(2, "Shop")], [], me, NOW + 1000), "m1", "jira-2", NOW + 120000)
+  assert.equal(M.find(d.tasks, "m1").timer.isRunning, true)
+  d = M.pauseTask(d, "m1", NOW + 300000)
+  assert.deepEqual(logged(d), [[me.site, "PRJ-1", 120, "called the client"], [me.site, "PRJ-2", 180, ""]])
+  assert.equal(M.find(d.tasks, "m1").timeSpentSeconds, 300)
+})
+
+test("a draft from before its issue was noted is never sent elsewhere", () => {
+  let d = plain(J.sync(M.empty(), [epic(1, "Website")], [task(11, "Header", "new", epic(1, "Website"))], me, NOW))
+  d = plain(M.addTask(d, "mine", "jira-1", "m1", NOW))
+  for (const t of d.tasks) Object.assign(t, { unloggedSeconds: 30, comment: "old" })
+  d = session(M.parse(JSON.stringify(d)), NOW, 60)
+  assert.deepEqual(logged(d), [[me.site, "PRJ-1", 60, ""]])
+  // A Jira task's draft can only be its own.
+  d = M.pauseTask(M.toggleTimer(d, "jira-11", NOW + 100000), "jira-11", NOW + 130000)
+  assert.deepEqual(logged(d)[1], [me.site, "PRJ-11", 60, "old"])
 })
 
 test("disconnecting clears Jira but not the user's own tasks or unsent time", () => {

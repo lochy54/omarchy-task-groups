@@ -275,7 +275,7 @@ Item {
   function moveTask(id, groupId) {
     pickingId = ""
     if (fromJira(id)) return refocus()
-    saveForJira(Model.setGroup(tasksData, id, groupId), id)
+    saveForJira(Model.setGroup(tasksData, id, groupId, Date.now()), id)
     refocus()
   }
 

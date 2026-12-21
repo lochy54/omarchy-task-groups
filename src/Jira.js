@@ -120,26 +120,6 @@ function dropGroups(d, gone, nowMs) {
   d.groups = d.groups.filter(function(g) { return !gone[g.id] })
 }
 
-// Seconds and comments not queued yet belong to the site and account they were
-// made for. When that changes, they are put aside in the task's `held`, and
-// come back when it's that account's turn again. from and to may be null.
-function switchDrafts(d, from, to) {
-  function is(account) {
-    return function(h) { return !!account && h.site === account.site && h.accountId === account.accountId }
-  }
-  d.tasks.forEach(function(t) {
-    var held = t.held || []
-    if (t.unloggedSeconds > 0 || t.comment)
-      held = held.concat([{ site: from ? from.site : "", accountId: from ? from.accountId : "", seconds: t.unloggedSeconds, comment: t.comment }])
-    var back = held.filter(is(to))[0]
-    held = held.filter(function(h) { return h !== back })
-    t.unloggedSeconds = back ? back.seconds : 0
-    t.comment = back ? back.comment : ""
-    if (held.length > 0) t.held = held.slice(-Model.MAX_HELD)
-    else delete t.held
-  })
-}
-
 // After disconnecting: everything from Jira goes. Tasks added by hand stay,
 // and so do worklogs not sent yet, for when the same account connects again.
 function forget(data, nowMs) {
@@ -148,7 +128,6 @@ function forget(data, nowMs) {
   d.groups.forEach(function(g) { if (g.jira) all[g.id] = true })
   dropGroups(d, all, nowMs)
   d.tasks = d.tasks.filter(function(t) { return !t.jira })
-  switchDrafts(d, d.jiraAccount, null)
   d.jiraAccount = null
   d.jiraHidden = 0
   return d
@@ -170,7 +149,6 @@ function sync(data, epics, tasks, account, nowMs, options) {
     d.groups.forEach(function(g) { if (g.jira) old[g.id] = true })
     dropGroups(d, old, nowMs)
     d.tasks = d.tasks.filter(function(t) { return !t.jira })
-    switchDrafts(d, d.jiraAccount, account)
   }
   d.jiraAccount = { accountId: account.accountId, displayName: Model.clean(account.displayName, 100), site: account.site }
 

@@ -74,6 +74,8 @@ function findMade(issues, id) {
 
 // The task is now this issue; its time so far goes on it.
 function link(d, task, issue, nowMs) {
+  var epic = Model.originOf(d, task)
+  if (epic && task.draftOf && Model.sameOrigin(task.draftOf, epic)) task.draftOf = Object.assign({}, epic, { issueKey: issue.key })
   delete task.create
   task.jira = { key: issue.key, id: String(issue.id), step: "", since: new Date(nowMs).toISOString() }
   ;(d.pendingWorklogs || []).forEach(function(w) {

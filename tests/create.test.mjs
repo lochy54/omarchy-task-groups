@@ -116,6 +116,19 @@ test("an epic made here stays, whoever has it", () => {
   assert.equal(J.sync(d, [], [], me, NOW + 30 * MIN).groups.length, 0)
 })
 
+test("a comment typed while the task waits goes with it, and nowhere else", () => {
+  let d = M.setComment(M.toggleTimer(added(), "m1", NOW), "m1", "called")
+  d = C.made(M.pauseTask(d, "m1", NOW + 30000), "m1", { id: "50", key: "PRJ-50" }, me, NOW + 31000)
+  d = M.pauseTask(M.toggleTimer(d, "m1", NOW + 40000), "m1", NOW + 70000)
+  assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.issueKey, w.seconds, w.comment]), [["PRJ-50", 60, "called"]])
+  // Moved to another epic while waiting: that time and comment stay with the first.
+  d = J.sync(M.setComment(M.toggleTimer(added(), "m1", NOW), "m1", "called"), [epic(1), epic(2)], [], me, NOW)
+  d = M.forJira(M.setGroup(d, "m1", "jira-2", NOW + 2 * MIN), "m1")
+  d = C.made(d, "m1", { id: "50", key: "PRJ-50" }, me, NOW + 2 * MIN)
+  d = M.pauseTask(d, "m1", NOW + 3 * MIN)
+  assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.issueKey, w.seconds, w.comment]), [["PRJ-1", 120, "called"], ["PRJ-50", 60, ""]])
+})
+
 const types = [{ id: "3", name: "Sotto-task", subtask: true, hierarchyLevel: -1 }, { id: "4", name: "Bug", hierarchyLevel: 0 },
   { id: "2", name: "Attività", untranslatedName: "Task", hierarchyLevel: 0 }, { id: "1", name: "Epic", hierarchyLevel: 1 }]
 const C_ = "com.atlassian.jira.plugin.system.customfieldtypes:"
