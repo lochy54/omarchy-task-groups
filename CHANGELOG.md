@@ -1,0 +1,43 @@
+# Changelog
+
+## 1.5.2 (2026-12-21)
+
+- A shorter README with pictures, a page of its own for Jira, and this changelog. The plugin itself hasn't changed.
+
+## 1.5.1 (2026-12-21)
+
+- Moving a task of your own to an epic, or into a task from Jira, asks first: create it in Jira too, keep it here only, or cancel.
+- A task you delete, move or rename while Jira is being asked is created as it is by then, or not at all. The same goes for an epic you cancel.
+
+## 1.5.0 (2026-12-21)
+
+- Create epics in Jira from **New group**, with your project's fields and the person to assign them to. Create tasks and subtasks by typing them in an epic's group or in a task from Jira.
+- Subtasks, yours and Jira's, under their task.
+- A tree in the sidebar with every group, task and subtask.
+- Search through tasks, subtasks, groups and notes.
+- Time goes to Jira as soon as a timer stops, in whole minutes. Less than a minute waits for the next session.
+- A larger panel.
+- After an answer from Jira that makes no sense, or with no room left in the tasks file, sending waits before trying again.
+
+## 1.4.0 to 1.4.3 (2026-12-21)
+
+- An epic's tabs are the statuses your tasks have in Jira, and changing one changes it there.
+- Connect, change and disconnect Jira from the panel, no terminal needed.
+- Open epics and tasks in the browser.
+- Add a comment to the time you log.
+- Tasks you added yourself are kept when their epic goes, and so is time not sent yet. Each worklog goes only to the site and account it was made on.
+
+## 1.3.0 (2026-12-19)
+
+- Jira Cloud sync: epics as groups, your tasks in them, and timer sessions as worklogs.
+- A guide inside the panel.
+
+## 1.1.0 to 1.2.1 (2026-12-18)
+
+- Bars on several monitors share the same tasks, and no edit is lost.
+- A save that fails is kept and tried again.
+- Limits on the size of the tasks file, and long lists shown a page at a time.
+
+## 1.0.0 (2026-12-11)
+
+- Tasks in named groups, with timers and notes.

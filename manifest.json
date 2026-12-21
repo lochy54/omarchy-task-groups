@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "lochy.task-groups",
   "name": "Task Groups",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "author": "lochy",
   "license": "MIT",
-  "description": "Tasks in named groups, with timers and notes. Optionally works with Jira Cloud: your epics and tasks, their real statuses, new ones created from the panel, and your time logged for you.",
+  "description": "Tasks and subtasks in named groups, with timers, notes and search. Optionally works with Jira Cloud: your epics and tasks with their real statuses, new ones created from the panel, and your time logged for you.",
   "kinds": [
     "service",
     "bar-widget"
@@ -16,7 +16,7 @@
   },
   "barWidget": {
     "displayName": "Task Groups",
-    "description": "Tasks in named groups, with timers and notes; optionally synced with Jira Cloud.",
+    "description": "Tasks and subtasks in named groups, with timers, notes and search; optionally synced with Jira Cloud.",
     "category": "Productivity",
     "allowMultiple": false,
     "defaultSection": "left",

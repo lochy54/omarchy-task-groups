@@ -1,0 +1,121 @@
+# Task Groups and Jira
+
+How Task Groups works with Jira Cloud, in full. Jira is off until you connect it, and Task Groups works without it. [Back to the README](../README.md).
+
+- [Connect it](#connect-it)
+- [What shows up](#what-shows-up)
+- [Creating epics, tasks and subtasks](#creating-epics-tasks-and-subtasks)
+- [Changing a status](#changing-a-status)
+- [How your time is logged](#how-your-time-is-logged)
+- [When something's wrong](#when-somethings-wrong)
+- [What it asks Jira](#what-it-asks-jira)
+
+## Connect it
+
+<img src="images/connect.png" alt="The Jira page: address, email, token, Connect" width="560">
+
+Open the panel and pick **Jira** at the bottom of the sidebar. No terminal needed:
+
+1. Paste your Jira address, like `yourcompany.atlassian.net`. A link to any page in it works too.
+2. Type the email you sign in with.
+3. Press **Create a token in the browser**. On that page choose **Create API token**, not the one with scopes, copy it, and paste it in the panel.
+4. Press **Connect**.
+
+Your epics appear as groups within seconds. **Change** and **Disconnect** are on the same page; disconnecting deletes the token from your computer and clears what came from Jira, but not your own tasks.
+
+<details>
+<summary>Or from a terminal</summary>
+
+```bash
+install -D -m 600 /dev/null ~/.config/omarchy-task-groups/jira-token && $EDITOR ~/.config/omarchy-task-groups/jira-token
+omarchy bar set lochy.task-groups jiraSite yourcompany.atlassian.net
+omarchy bar set lochy.task-groups jiraEmail you@example.com
+omarchy bar set lochy.task-groups jira On
+```
+
+</details>
+
+## What shows up
+
+- **An epic becomes a group** when it's assigned to you, or when it holds a task or subtask assigned to you. The button beside its name opens it in Jira.
+- **Your tasks appear in their epic's group**, with their key; click it to open the task in Jira. Tasks assigned to other people don't appear, and neither do those outside an epic.
+- **Your subtasks appear under their task.** When you have a subtask of somebody else's task, that task is in the sidebar only, so you can open it and find yours; its epic gets a group too.
+- **The group's tabs are the statuses your tasks have in Jira**, whatever your team calls them.
+- **An epic's group goes away** when the epic is done, or when it's no longer yours and holds none of your tasks. An epic you created here stays until it's done, whoever has it. Tasks not in Jira stay, under No group. Nothing is removed when Jira's answer is incomplete.
+- Groups and tasks from Jira can't be renamed, regrouped or deleted in the panel.
+
+Task Groups checks Jira every 30 seconds and each time you open the panel.
+
+## Creating epics, tasks and subtasks
+
+<img src="images/new-epic.png" alt="New group, with Create an epic in Jira ticked and the fields Jira asks for" width="560">
+
+With Jira on, **New group** has a box, **Create an epic in Jira**:
+
+- **Unticked**, it makes a group of your own. Nothing in it ever goes to Jira.
+- **Ticked**, it asks for the project, who to assign the epic to, and the fields your Jira has for an epic, such as supplier or product, with Jira's own choices. Required fields come first, marked *.
+
+**A task you type in an epic's group is created in Jira too**, in that epic and assigned to you. A subtask you type in a task from Jira is created there as a subtask. The field you type in says so.
+
+**A task of your own that you move there asks first**, with its subtasks:
+
+<img src="images/ask.png" alt="Create it in Jira too? Create in Jira, Keep it here only, Cancel" width="560">
+
+- **Create in Jira** makes it there, with its title.
+- **Keep it here only** moves it, and Jira never gets its title. The time and comments you add to it still go on the epic, or on the task it's in.
+- **Cancel** leaves it where it was.
+
+If Jira requires more fields for a task, the panel asks once and remembers them for that epic. **Keep it here only** is there too. If you delete, move or rename a task before it's been sent, it's created as it is by then, or not at all.
+
+Your team can see what you create, and deleting it is done in Jira. A task waits, with a small hourglass, while Jira can't be reached. When a request gets no answer, Task Groups looks for the epic or task in Jira before trying again, so nothing is made twice.
+
+## Changing a status
+
+A status you change in the panel changes in Jira first, and shows here once Jira confirms it:
+
+- tick a task to close it, or untick it to reopen it;
+- start the timer on a task to do, and it goes in progress;
+- press the arrow on a task, or M, to choose from every status Jira allows next.
+
+When more than one status fits, Task Groups asks you which. If Jira refuses, the task stays as it was and the panel says why.
+
+## How your time is logged
+
+Each time a timer stops (you pause it, mark the task done, or start another), the session is sent to Jira as a worklog:
+
+- on the task or subtask itself, for one from Jira;
+- on the epic, for a task in its group that you kept here only, or on the task, for a subtask you kept here only. The task's title is not sent.
+
+To say what you did, press the speech bubble beside the running timer: the comment goes with that session's worklog.
+
+Every stop goes to Jira at once, in whole minutes. Less than a minute isn't sent: it waits, with its comment, for the next session on the same task, and so do leftover seconds. Worklogs wait in a queue while Jira can't be reached, and go out when it's back, each one once: after a request with an unknown outcome, Task Groups checks Jira's worklogs before sending it again. A small hourglass shows time still waiting. Each worklog belongs to the site and account it was made on and is never sent to another, even if you change the settings meanwhile. The same goes for leftover seconds and a comment not sent yet: they stay with the epic they were made for. Move the task to another epic and they wait on it, unsent, until it comes back; with the timer running, the time so far goes to the first epic.
+
+**When a task from Jira leaves the panel** (it's no longer yours, was closed long ago, or you disconnected), its time and comment not sent yet are kept for that issue, on its site and account. They go back on the task if it returns. Until then the Jira page lists them, where you can read or discard them.
+
+## When something's wrong
+
+The line at the bottom of the sidebar says how Jira is doing; click it for the Jira page.
+
+| Message | What to do |
+| --- | --- |
+| Jira refused the email or token | Check the email, and paste a new token. A token with scopes doesn't work here. Until you change them, Task Groups stops asking, so Atlassian doesn't lock your account behind a CAPTCHA. |
+| No Jira at this address | Check the address on the Jira page. |
+| Can't reach Jira; retrying | No network. Nothing is lost: worklogs wait. |
+| Jira asked to slow down; retrying | Jira's rate limit. Task Groups waits as long as Jira asks. |
+| Jira didn't accept the change | Your workflow may want more details for that status, or a permission you don't have. Open the task in Jira. |
+| Worklogs not sent, see Jira | Jira turned a worklog down, usually because the issue is closed or you can't log work on it, or it was made for another account. The Jira page lists them; discard them there. |
+| Epics not shown: the group limit is reached | You have more than 50 groups with the epics. Delete some groups of your own to make room. |
+
+## What it asks Jira
+
+**With Jira off, the plugin makes no network requests.** With Jira on, it contacts only `https://<your site>.atlassian.net`, over HTTPS, and nothing else (links you click open in your browser):
+
+- once per session, who you are: `GET /rest/api/3/myself`;
+- every 30 seconds and when you open the panel, your epics and tasks: `POST /rest/api/3/search/jql` (a search, which changes nothing), and the tasks your subtasks are in when they're somebody else's: `POST /rest/api/3/issue/bulkfetch` (which only reads);
+- once an hour, the statuses of your tasks' projects: `GET /rest/api/3/project/<key>/statuses`;
+- when you change a status, what Jira allows and then the change: `GET` and `POST /rest/api/3/issue/<key>/transitions`;
+- when you open the form for a new epic or add a task to one, what can be created: `GET /rest/api/3/project/search`, `GET /rest/api/3/issue/createmeta/<project>/issuetypes` and `/<type>`, and `GET /rest/api/3/user/assignable/search`. The people it lists are never saved;
+- when you create an epic or a task: `POST /rest/api/3/issue`, then `GET` of its status, and `PUT /rest/api/3/issue/<key>/assignee` if the project's form has no assignee. Each one carries an issue property, `task-groups`, holding a random id;
+- each timer session, the worklog: `POST /rest/api/3/issue/<key>/worklog`, and `GET` of that issue's worklogs when an earlier try may have gone through.
+
+The token you paste goes straight to `~/.config/omarchy-task-groups/jira-token`, created readable only by you. It is read from there only if the file is yours and no one else can read it. It is handed to `curl` on its standard input, like everything else in a request (your email, the address, your comments), so none of it appears in a process list. The token is never written to `shell.json`, `tasks.json` or a log. Each request times out after 15 seconds and reads at most 1 MB. After errors the plugin backs off, up to 10 minutes; after Jira refuses the email or token, it waits until you change one of them.
