@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \

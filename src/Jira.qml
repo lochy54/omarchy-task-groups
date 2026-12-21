@@ -170,13 +170,21 @@ Item {
   // What waits to go to Jira. New tasks go first: time may wait for them.
   function wrapUp() { creator.makeTasks(sendQueue, failed) }
 
-  // Whether some task can be made now.
-  function toMake() {
-    return account !== null && Date.now() >= pauseUntil && Create.nextToCreate(store.data_, Date.now(), account) !== null
+  // Whether a task or a worklog can go now.
+  function toSend() {
+    var now = Date.now()
+    return account !== null && now >= pauseUntil
+      && (Create.nextToCreate(store.data_, now, account) !== null || Jira.nextToSend(store.data_, now, account) !== null)
   }
 
-  function makeTasks() {
-    if (!busy && state !== "off" && state !== "setup" && Date.now() >= pauseUntil) start(wrapUp)
+  // Each stopped timer and new task goes to Jira right away, not at the next
+  // sync. While a round is on, finish() looks for them.
+  function sendNow() {
+    if (!busy && state !== "off" && state !== "setup" && toSend()) start(wrapUp)
+  }
+  Connections {
+    target: root.store
+    function onData_Changed() { Qt.callLater(root.sendNow) }
   }
 
   // Runs job(next) once no request is out; fail(problem) if it can't be.
@@ -352,7 +360,7 @@ Item {
       return finish()
     }
     // One added while the last requests were out.
-    if (!stale() && toMake()) return wrapUp()
+    if (!stale() && toSend()) return wrapUp()
     busy = false
     if (again) {
       again = false

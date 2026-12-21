@@ -161,30 +161,36 @@ test("another site or account starts afresh, and keeps tasks added by hand", () 
   }
 })
 
-// A task added by hand to an epic, with 40 seconds and a comment that are too
-// little to send yet.
-function withDraft() {
+// A task added by hand to an epic, its timer running, with a comment.
+function commented() {
   let d = J.sync(M.empty(), [epic(1, "Website")], [], me, NOW)
   d = M.toggleTimer(M.addTask(d, "mine", "jira-1", "m1", NOW), "m1", NOW)
   return M.setComment(d, "m1", "called the client")
 }
+// The same with a full queue, so that its time can't be queued yet.
+function withDraft() {
+  const d = plain(commented())
+  for (let i = 0; i < M.MAX_WORKLOGS; i++) d.pendingWorklogs.push({ id: "w" + i, issueKey: "PRJ-9", started: "2026-12-19T09:00:00.000Z", seconds: 60, attempts: 0, sendingSince: null, problem: "", site: me.site, accountId: me.accountId, comment: "" })
+  return d
+}
+const emptied = d => ({ ...plain(d), pendingWorklogs: plain(d.pendingWorklogs).filter(w => w.issueKey !== "PRJ-9"), jiraQueueFull: false })
 const draft = d => { const t = M.find(d.tasks, "m1"); return [t.groupId, t.unloggedSeconds, t.comment] }
 
-test("an epic that goes leaves its task's unsent seconds and comment", () => {
-  let d = J.sync(withDraft(), [], [], me, NOW + 40000)
-  assert.deepEqual(draft(d), ["", 40, "called the client"])
-  assert.equal(d.pendingWorklogs.length, 0)
-  // Back in an epic, they go out with the next session.
+test("an epic that goes: its running session is logged, and what was rounded up is remembered", () => {
+  let d = J.sync(commented(), [], [], me, NOW + 40000)
+  assert.deepEqual(logged(d), [[me.site, "PRJ-1", 60, "called the client"]])
   d = M.setGroup(J.sync(d, [epic(1, "Website")], [], me, NOW + 50000), "m1", "jira-1", NOW + 50000)
-  d = M.pauseTask(M.toggleTimer(d, "m1", NOW + 60000), "m1", NOW + 80000)
-  assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.issueKey, w.seconds, w.comment]), [["PRJ-1", 60, "called the client"]])
+  assert.equal(logged(session(d, NOW + 60000, 20)).length, 1)
+  assert.equal(logged(session(d, NOW + 60000, 21)).length, 2)
 })
 
 test("an epic that goes with the queue full leaves the time on its task", () => {
-  let d = withDraft()
-  for (let i = 0; i < M.MAX_WORKLOGS; i++) d.pendingWorklogs.push({ id: "w" + i, issueKey: "PRJ-9", started: "2026-12-19T09:00:00.000Z", seconds: 60, attempts: 0, sendingSince: null, problem: "", site: me.site, accountId: me.accountId, comment: "" })
-  d = J.sync(d, [], [], me, NOW + 600000)
+  let d = J.sync(withDraft(), [], [], me, NOW + 600000)
   assert.deepEqual(draft(d), ["", 600, "called the client"])
+  // It goes out once the task is back in its epic and the queue has room.
+  d = M.setGroup(J.sync(d, [epic(1, "Website")], [], me, NOW + 610000), "m1", "jira-1", NOW + 610000)
+  d = J.sync(emptied(d), [epic(1, "Website")], [], me, NOW + 620000)
+  assert.deepEqual(logged(d), [[me.site, "PRJ-1", 600, "called the client"]])
 })
 
 const logged = d => plain(d.pendingWorklogs).map(w => [w.site, w.issueKey, w.seconds, w.comment])
@@ -196,15 +202,15 @@ test("unsent seconds and comments wait for their own site and account", () => {
   // The last one is moved out of the epic before the switch.
   for (const go of [theirs, d => theirs(J.forget(d, NOW + 40000)), d => theirs(M.setGroup(M.pauseTask(d, "m1", NOW + 40000), "m1", "", NOW + 40000))]) {
     // The same key on the other site is another issue.
-    let d = M.setGroup(go(withDraft()), "m1", "jira-1", NOW + 50000)
+    let d = M.setGroup(emptied(go(withDraft())), "m1", "jira-1", NOW + 50000)
     assert.deepEqual(draft(d), ["jira-1", 0, ""])
     d = session(d, NOW + 60000, 90)
-    assert.deepEqual(logged(d), [[other.site, "PRJ-1", 60, ""]])
+    assert.deepEqual(logged(d), [[other.site, "PRJ-1", 120, ""]])
     assert.ok(M.same(M.parse(M.serialize(d)), d))
     d = M.setGroup(J.sync(d, [epic(1, "Website")], [], me, NOW + 200000), "m1", "jira-1", NOW + 200000)
     assert.deepEqual(draft(d), ["jira-1", 40, "called the client"])
     d = M.setGroup(J.sync(d, [epic(1, "Theirs")], [], other, NOW + 200000), "m1", "jira-1", NOW + 200000)
-    assert.deepEqual(draft(d), ["jira-1", 30, ""])
+    assert.deepEqual(draft(d), ["jira-1", -30, ""])
   }
 })
 
@@ -218,7 +224,7 @@ test("unsent seconds and comments wait for their own issue", () => {
     d => M.pauseTask(M.setGroup(J.sync(d, both, [], me, NOW + 1000), "m1", "", NOW + 40000), "m1", NOW + 41000)
   ]
   for (const go of ways) {
-    let d = M.setGroup(go(withDraft()), "m1", "jira-2", NOW + 50000)
+    let d = M.setGroup(emptied(go(withDraft())), "m1", "jira-2", NOW + 50000)
     assert.deepEqual(draft(d), ["jira-2", 0, ""])
     assert.ok(M.same(M.parse(M.serialize(d)), d))
     d = session(d, NOW + 60000, 60)
@@ -229,7 +235,7 @@ test("unsent seconds and comments wait for their own issue", () => {
 })
 
 test("moving a task with its timer running splits the session between the epics", () => {
-  let d = M.setGroup(J.sync(withDraft(), [epic(1, "Website"), epic(2, "Shop")], [], me, NOW + 1000), "m1", "jira-2", NOW + 120000)
+  let d = M.setGroup(J.sync(commented(), [epic(1, "Website"), epic(2, "Shop")], [], me, NOW + 1000), "m1", "jira-2", NOW + 120000)
   assert.equal(M.find(d.tasks, "m1").timer.isRunning, true)
   d = M.pauseTask(d, "m1", NOW + 300000)
   assert.deepEqual(logged(d), [[me.site, "PRJ-1", 120, "called the client"], [me.site, "PRJ-2", 180, ""]])
@@ -424,19 +430,36 @@ test("sessions on manual groups queue nothing", () => {
   assert.equal(M.find(d.tasks, "t1").timeSpentSeconds, 600)
 })
 
-test("under a minute carries over", () => {
+test("every stop logs its time: a minute at least, evened out by the next ones", () => {
   const e1 = epic(1, "Website")
   let d = J.sync(M.empty(), [e1], [task(11, "Header", "new", e1)], me, NOW)
-  const id = byKey(d.tasks, "PRJ-11").id
-  d = M.toggleTimer(d, id, NOW)
-  d = M.toggleTimer(d, id, NOW + 50000)
-  assert.equal(d.pendingWorklogs.length, 0)
-  assert.equal(M.find(d.tasks, id).unloggedSeconds, 50)
-  d = M.toggleTimer(d, id, NOW + 100000)
-  d = M.pauseTask(d, id, NOW + 130000)
-  assert.deepEqual(plain(d.pendingWorklogs).map(w => w.seconds), [60])
-  assert.equal(M.find(d.tasks, id).unloggedSeconds, 20)
-  assert.equal(M.find(d.tasks, id).timeSpentSeconds, 80)
+  const run = (from, seconds, comment) => {
+    d = M.toggleTimer(d, "jira-11", NOW + from * 1000)
+    if (comment) d = M.setComment(d, "jira-11", comment)
+    d = M.pauseTask(d, "jira-11", NOW + (from + seconds) * 1000)
+    assert.ok(M.same(M.parse(M.serialize(d)), d))
+    return plain(d.pendingWorklogs).map(w => w.seconds)
+  }
+  assert.deepEqual(run(0, 28), [60])
+  // 48 s in all: already within the minute logged.
+  assert.deepEqual(run(100, 20), [60])
+  assert.deepEqual(run(200, 100), [60, 120])
+  // 148 s in all, 180 logged. What you wrote goes out even so, and is evened out too.
+  assert.deepEqual(run(400, 10, "called"), [60, 120, 60])
+  assert.equal(plain(d.pendingWorklogs)[2].comment, "called")
+  assert.deepEqual(run(500, 82), [60, 120, 60])
+  assert.deepEqual(run(600, 1), [60, 120, 60, 60])
+  assert.equal(M.find(d.tasks, "jira-11").timeSpentSeconds, 241)
+  assert.deepEqual(run(700, 0), [60, 120, 60, 60])
+})
+
+test("time left over from before, or from a full queue, goes out by itself", () => {
+  const e1 = epic(1, "Website"), found = [task(11, "Header", "new", e1)]
+  let d = plain(J.sync(M.empty(), [e1], found, me, NOW))
+  Object.assign(d.tasks[0], { unloggedSeconds: 28, comment: "called" })
+  d = J.sync(M.parse(JSON.stringify(d)), [e1], found, me, NOW)
+  assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.issueKey, w.seconds, w.comment, w.started]), [["PRJ-11", 60, "called", "2026-12-19T09:59:32.000Z"]])
+  assert.equal(J.sync(d, [e1], found, me, NOW + 1000).pendingWorklogs.length, 1)
 })
 
 test("switching the timer to another task queues the first session", () => {
@@ -507,7 +530,7 @@ test("parse keeps valid jira fields and drops broken ones", () => {
     groups: [{ id: "jira-1", name: "W", jira: { key: "PRJ-1", id: "1", mine: true } }, { id: "g2", name: "X", jira: { key: "bad key", id: "1" } }],
     tasks: [
       { id: "a", title: "a", groupId: "jira-1", jira: { key: "PRJ-11", id: "11", seen: "new", step: " In  corso ", type: "10001" }, unloggedSeconds: 30 },
-      { id: "b", title: "b", jira: { key: "PRJ-12", id: "x12", seen: "new" }, unloggedSeconds: -4 }
+      { id: "b", title: "b", jira: { key: "PRJ-12", id: "x12", seen: "new" }, unloggedSeconds: -99999 }
     ],
     pendingWorklogs: [
       { id: "w1", issueKey: "PRJ-11", started: "2026-12-19T09:00:00.000Z", seconds: 120, attempts: 1, sendingSince: null, problem: "" },
@@ -521,7 +544,7 @@ test("parse keeps valid jira fields and drops broken ones", () => {
   assert.deepEqual(plain(d.tasks[0].jira), { key: "PRJ-11", id: "11", step: "In corso" })
   assert.equal(d.tasks[0].unloggedSeconds, 30)
   assert.equal(d.tasks[1].jira, undefined)
-  assert.equal(d.tasks[1].unloggedSeconds, 0)
+  assert.equal(d.tasks[1].unloggedSeconds, -3600)
   assert.deepEqual(plain(d.pendingWorklogs).map(w => w.id), ["w1"])
   assert.deepEqual(plain(d.jiraAccount), { accountId: "acc-1", displayName: "Luca", site: "" })
   // Written by 1.3.0: nobody knows whose it was, so it is never sent.
@@ -536,9 +559,9 @@ test("a comment goes with the session's worklog, once", () => {
   assert.equal(d.tasks[0].comment, "Fixed the menu on mobile")
   d = M.toggleTimer(d, "jira-11", NOW)
   d = M.toggleTimer(d, "jira-11", NOW + 30000)
-  assert.equal(d.tasks[0].comment, "Fixed the menu on mobile") // too short to log yet
   d = M.toggleTimer(d, "jira-11", NOW + 60000)
   d = M.toggleTimer(d, "jira-11", NOW + 120000)
+  assert.deepEqual(plain(d.pendingWorklogs).map(w => w.comment), ["Fixed the menu on mobile", ""])
   assert.equal(d.pendingWorklogs[0].comment, "Fixed the menu on mobile")
   assert.equal(d.tasks[0].comment, "")
   const body = plain(J.worklogBody(d.pendingWorklogs[0]))

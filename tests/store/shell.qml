@@ -22,6 +22,7 @@
 //               request got no answer, and its time goes on it
 //   jira-epic   an epic made from the form, for somebody else, stays and takes
 //               a task
+//   jira-now    a stopped timer's time is in Jira at once, however short
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -332,7 +333,6 @@ ShellRoot {
         var d = Model.forJira(Model.addTask(a.data_, "Call", "jira-1", "m1", Date.now()), "m1")
         d = Model.toggleTimer(d, "m1", shell.sessionStart)
         a.apply(Model.toggleTimer(d, "m1", shell.sessionStart + 300000))
-        a.jira.makeTasks()
       } else if (shell.createStep === 3) {
         shell.seen.early = shell.fakeRequests("POST post").length
         // A minute later.
@@ -375,7 +375,6 @@ ShellRoot {
         c.createEpic({ name: "Launch", project: "PRJ", assignee: "acc-9", values: { customfield_1: "10" } }, function(id) { shell.seen.group = id })
       } else if (shell.epicStep === 4) {
         a.apply(Model.forJira(Model.addTask(a.data_, "Call", "jira-70", "m1", Date.now()), "m1"))
-        a.jira.makeTasks()
       } else if (shell.epicStep === 5) {
         a.jira.syncNow()
       } else if (shell.epicStep === 6) {
@@ -388,6 +387,30 @@ ShellRoot {
           && creates[1].indexOf('"parent":{"key":"PRJ-70"}') > 0 && !!Model.find(file.groups, "jira-70") && !!task.jira && task.jira.step === "To Do"
         shell.finish(good, ["offered=" + shell.seen.offered + " group=" + shell.seen.group + " creates=" + creates.length + " assigns=" + assigns.length
           + " task=" + JSON.stringify(task.jira || task.create) + " problem=" + c.problem + c.detail])
+      }
+    }
+  }
+
+  // ---- jira-now: nothing but the timer is touched after the first sync.
+  property int nowStep: 0
+  Timer {
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-now" && a.ready
+    onTriggered: {
+      shell.nowStep++
+      var at = shell.sessionStart + shell.nowStep * 600000
+      if (shell.nowStep === 1) a.applySettings(shell.jiraSettings)
+      else if (shell.nowStep === 2 || shell.nowStep === 3) {
+        shell.seen.before = shell.fakeRequests("POST post").length
+        a.apply(Model.toggleTimer(a.data_, "jira-11", at))
+        a.apply(Model.pauseTask(a.data_, "jira-11", at + 28000 * (shell.nowStep - 1)))
+      } else if (shell.nowStep === 4) {
+        stop()
+        var posts = shell.fakeRequests("POST post")
+        var good = shell.seen.before === 1 && posts.length === 2 && posts[0].indexOf('"timeSpentSeconds":60') > 0 && posts[1].indexOf('"timeSpentSeconds":60') > 0
+          && a.data_.pendingWorklogs.length === 0
+        shell.finish(good, ["after the first stop=" + shell.seen.before + " after the second=" + posts.length + " queue=" + a.data_.pendingWorklogs.length])
       }
     }
   }

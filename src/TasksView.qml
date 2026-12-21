@@ -192,16 +192,9 @@ Item {
   }
 
   // A task put in an epic's group is made in Jira too.
-  function saveForJira(next, id) {
-    if (!save(Model.forJira(next, id))) return false
-    if (jira) jira.makeTasks()
-    return true
-  }
+  function saveForJira(next, id) { return save(Model.forJira(next, id)) }
 
-  function retryCreate(id, values) {
-    save(Create.retry(tasksData, id, values))
-    if (jira) jira.makeTasks()
-  }
+  function retryCreate(id, values) { save(Create.retry(tasksData, id, values)) }
 
   function keepHere(id) { save(Create.keepHere(tasksData, id)) }
 
