@@ -1,2 +1,2 @@
 200
-{"issues":[{"id":"11","key":"PRJ-11","fields":{"summary":"Header","status":{"statusCategory":{"key":"new"}},"issuetype":{"hierarchyLevel":0},"updated":"2026-12-18T10:00:00.000+0000","parent":{"id":"1","key":"PRJ-1","fields":{"summary":"Website","status":{"statusCategory":{"key":"indeterminate"}},"issuetype":{"hierarchyLevel":1}}}}}],"isLast":true}
+{"issues":[{"id":"11","key":"PRJ-11","fields":{"summary":"Header","status":{"name":"Da fare","statusCategory":{"key":"new"}},"issuetype":{"id":"10001","hierarchyLevel":0},"updated":"2026-12-18T10:00:00.000+0000","parent":{"id":"1","key":"PRJ-1","fields":{"summary":"Website","status":{"statusCategory":{"key":"indeterminate"}},"issuetype":{"hierarchyLevel":1}}}}}],"isLast":true}

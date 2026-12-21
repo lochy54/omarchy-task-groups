@@ -14,7 +14,9 @@ var MAX_SECONDS = 10 * 366 * 24 * 3600
 var MAX_WORKLOGS = 500
 var JIRA_KEY = /^[A-Z][A-Z0-9_]*-\d{1,12}$/
 var JIRA_ID = /^\d{1,20}$/
-var JIRA_CATEGORIES = ["new", "indeterminate", "done"]
+var JIRA_SITE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/
+var MAX_STEPS = 30     // Jira statuses kept for an epic's group
+var MAX_COMMENT = 250
 
 function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
@@ -26,6 +28,8 @@ function empty() {
 }
 
 function clean(text, max) { return String(text === undefined || text === null ? "" : text).trim().slice(0, max) }
+
+function cleanLine(text, max) { return clean(String(text === undefined || text === null ? "" : text).replace(/\s+/g, " "), max) }
 
 function cleanName(name) { return clean(name, MAX_NAME).replace(/\s+/g, " ") }
 
@@ -86,6 +90,7 @@ function parse(text) {
       completedAt: status === "done" ? cleanTime(t.completedAt) : null,
       timeSpentSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.timeSpentSeconds)) || 0)),
       unloggedSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.unloggedSeconds)) || 0)),
+      comment: cleanLine(t.comment, MAX_COMMENT),
       timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
     }), cleanTaskJira(t.jira))
   })
@@ -102,13 +107,13 @@ function parse(text) {
     return {
       id: cleanId(w.id), issueKey: w.issueKey, started: w.started, seconds: Math.floor(w.seconds),
       attempts: Math.min(1000, Math.max(0, Math.floor(Number(w.attempts)) || 0)),
-      sendingSince: cleanTime(w.sendingSince), problem: w.problem === "rejected" ? "rejected" : ""
+      sendingSince: cleanTime(w.sendingSince), problem: w.problem === "rejected" ? "rejected" : "",
+      site: cleanSite(w.site), accountId: cleanAccountId(w.accountId), comment: cleanLine(w.comment, MAX_COMMENT)
     }
   })
   var account = data.jiraAccount
-  data.jiraAccount = account && typeof account === "object" && typeof account.accountId === "string"
-    && account.accountId.length > 0 && account.accountId.length <= 128
-    ? { accountId: account.accountId, displayName: clean(account.displayName, 100) } : null
+  data.jiraAccount = account && typeof account === "object" && cleanAccountId(account.accountId)
+    ? { accountId: account.accountId, displayName: clean(account.displayName, 100), site: cleanSite(account.site) } : null
   data.jiraHidden = Math.min(1000, Math.max(0, Math.floor(Number(data.jiraHidden)) || 0))
   data.jiraQueueFull = data.jiraQueueFull === true
   return data
@@ -121,14 +126,30 @@ function withJira(record, jira) {
   return record
 }
 
+function cleanSite(site) { return typeof site === "string" && JIRA_SITE.test(site) ? site : "" }
+
+function cleanAccountId(id) { return typeof id === "string" && id.length <= 128 ? id : "" }
+
+// Jira statuses: a name, and which of the three plugin statuses it counts as.
+function cleanSteps(steps) {
+  var seen = {}
+  return (Array.isArray(steps) ? steps : []).map(function(s) {
+    return s && typeof s === "object" ? { name: cleanLine(s.name, 60), status: s.status } : { name: "" }
+  }).filter(function(s) {
+    var id = tabId(s)
+    if (!s.name || STATUSES.indexOf(s.status) < 0 || seen[id]) return false
+    return seen[id] = true
+  }).slice(0, MAX_STEPS)
+}
+
 function cleanGroupJira(j) {
   if (!j || typeof j !== "object" || !JIRA_KEY.test(j.key) || !JIRA_ID.test(j.id)) return null
-  return { key: j.key, id: j.id, mine: j.mine === true }
+  return { key: j.key, id: j.id, mine: j.mine === true, steps: cleanSteps(j.steps) }
 }
 
 function cleanTaskJira(j) {
   if (!j || typeof j !== "object" || !JIRA_KEY.test(j.key) || !JIRA_ID.test(j.id)) return null
-  return { key: j.key, id: j.id, seen: JIRA_CATEGORIES.indexOf(j.seen) >= 0 ? j.seen : "new" }
+  return { key: j.key, id: j.id, step: cleanLine(j.step, 60) }
 }
 
 // UTF-8 length of a string.
@@ -296,7 +317,7 @@ function addTask(data, title, groupId, id, nowMs) {
       id: id, title: clean(title, MAX_TEXT), status: "todo",
       groupId: find(d.groups, groupId) ? groupId : "",
       createdAt: new Date(nowMs).toISOString(), completedAt: null,
-      timeSpentSeconds: 0, unloggedSeconds: 0, timer: { isRunning: false, lastStartedAt: null }
+      timeSpentSeconds: 0, unloggedSeconds: 0, comment: "", timer: { isRunning: false, lastStartedAt: null }
     })
   })
 }
@@ -334,9 +355,16 @@ function worklogTarget(data, task) {
   return group && group.jira ? group.jira.key : ""
 }
 
+// The address of an issue in the browser, or "".
+function issueUrl(data, key) {
+  var site = data.jiraAccount ? data.jiraAccount.site : ""
+  return site && JIRA_KEY.test(key) ? "https://" + site + "/browse/" + key : ""
+}
+
 // Stops a task's timer. With data, a session on a Jira-linked task is queued
 // as a worklog in whole minutes; the seconds left over wait in
-// unloggedSeconds for the next session.
+// unloggedSeconds for the next session. The worklog keeps the site and the
+// account the issue came from, and is only ever sent there.
 function stop(data, task, nowMs) {
   var running = task.timer && task.timer.isRunning
   var started = running ? task.timer.lastStartedAt : null
@@ -360,12 +388,17 @@ function stop(data, task, nowMs) {
   }
   data.pendingWorklogs.push({
     id: issueKey + "@" + started, issueKey: issueKey, started: started, seconds: seconds,
-    attempts: 0, sendingSince: null, problem: ""
+    attempts: 0, sendingSince: null, problem: "",
+    site: data.jiraAccount ? data.jiraAccount.site : "", accountId: data.jiraAccount ? data.jiraAccount.accountId : "",
+    comment: task.comment || ""
   })
   task.unloggedSeconds = total - seconds
+  task.comment = ""
 }
 
+// A Jira task's status changes only once Jira says so (Jira.js's moved).
 function setStatus(data, id, status, nowMs) {
+  if (fromJira(data.tasks, id)) return data
   return change(data, function(d) {
     var t = find(d.tasks, id)
     if (!t) return
@@ -375,7 +408,19 @@ function setStatus(data, id, status, nowMs) {
   })
 }
 
-// One timer runs at a time; starting a to-do task puts it in progress.
+function pauseTask(data, id, nowMs) {
+  var task = find(data.tasks, id)
+  if (!task || !task.timer.isRunning) return data
+  return change(data, function(d) { stop(d, find(d.tasks, id), nowMs) })
+}
+
+// What the session was about, sent with its worklog.
+function setComment(data, id, text) {
+  return change(data, function(d) { var t = find(d.tasks, id); if (t) t.comment = cleanLine(text, MAX_COMMENT) })
+}
+
+// One timer runs at a time; starting a to-do task of your own puts it in
+// progress.
 function toggleTimer(data, id, nowMs) {
   return change(data, function(d) {
     var t = find(d.tasks, id)
@@ -383,7 +428,7 @@ function toggleTimer(data, id, nowMs) {
     var start = !t.timer.isRunning
     d.tasks.forEach(function(x) { if (x.timer.isRunning) stop(d, x, nowMs) })
     if (!start) return
-    t.status = "in_progress"
+    if (!t.jira) t.status = "in_progress"
     t.timer = { isRunning: true, lastStartedAt: new Date(nowMs).toISOString() }
   })
 }
@@ -422,17 +467,50 @@ function tally(data, view) {
   return { total: tasks.length, done: done, open: tasks.length - done }
 }
 
-// A view's tasks with one status; finished ones latest first.
-function tasksIn(data, view, status) {
-  var tasks = inView(data, view).filter(function(t) { return t.status === status })
-  if (status === "done")
+function tabId(step) { return step.name ? step.status + ":" + step.name.toLowerCase() : step.status }
+
+// The tabs of a view: To do, In progress and Done, or in an epic's group the
+// statuses its tasks have in Jira. A tab without a name is one of the three.
+function tabs(data, view) {
+  var group = find(data.groups, view)
+  var steps = []
+  if (group && group.jira) {
+    steps = cleanSteps((group.jira.steps || []).concat(inView(data, view)
+      .filter(function(t) { return t.jira && t.jira.step })
+      .map(function(t) { return { name: t.jira.step, status: t.status } })))
+  }
+  var out = []
+  STATUSES.forEach(function(status) {
+    var own = steps.filter(function(s) { return s.status === status })
+    out = out.concat(own.length > 0 ? own : [{ name: "", status: status }])
+  })
+  return out.map(function(s) { return { id: tabId(s), name: s.name, status: s.status } })
+}
+
+// The tab with this id, or else the first of the same kind.
+function tabFor(tabs, id) {
+  var status = String(id).split(":")[0]
+  return find(tabs, id) || tabs.filter(function(t) { return t.status === status })[0] || tabs[0]
+}
+
+// Tasks added by hand have no Jira status: they sit in the first tab of their
+// kind.
+function tabOf(tabs, task) {
+  return tabFor(tabs, tabId({ name: task.jira ? task.jira.step || "" : "", status: task.status })).id
+}
+
+// A view's tasks in one tab (by default, with one status); finished ones
+// latest first.
+function tasksIn(data, view, status, tabs) {
+  var tasks = inView(data, view).filter(function(t) { return tabs ? tabOf(tabs, t) === status : t.status === status })
+  if (String(status).split(":")[0] === "done")
     tasks.sort(function(a, b) { return (Date.parse(b.completedAt) || 0) - (Date.parse(a.completedAt) || 0) })
   return tasks
 }
 
 // "all" is split by group; any other view is one section.
-function sections(data, view, status) {
-  if (view !== "all") return [{ id: view, name: "", tasks: tasksIn(data, view, status) }]
+function sections(data, view, status, tabs) {
+  if (view !== "all") return [{ id: view, name: "", tasks: tasksIn(data, view, status, tabs) }]
   return data.groups.map(function(g) { return { id: g.id, name: g.name, tasks: tasksIn(data, g.id, status) } })
     .concat([{ id: "none", name: "", tasks: tasksIn(data, "none", status) }])
     .filter(function(s) { return s.tasks.length > 0 })

@@ -4,7 +4,8 @@ import Quickshell.Io
 import "Model.js" as Model
 import "Jira.js" as Jira
 
-// Keeps the Store in step with Jira Cloud, and sends the worklogs it queues.
+// Keeps the Store in step with Jira Cloud, sends the worklogs it queues, and
+// makes the status changes asked for in the panel.
 // Only the plugin's service Store runs one.
 //
 // Every request goes through a helper: sh reads the token file (owner-only),
@@ -22,13 +23,28 @@ Item {
   property string tokenState: ""     // "" | "missing" | "mode" | "owner" | "bad"
   property bool busy: false
   property bool again: false         // a sync was asked for while one ran
-  property string problem: ""        // "" | "auth" | "network" | "rate" | "server" | "large" | "reply"
+  property string problem: ""        // "" | "auth" | "site" | "network" | "rate" | "server" | "large" | "reply"
   property double lastSync: 0
   property double pauseUntil: 0      // backing off after 429 or 5xx
   property int failures: 0
   property var account: null
   property string tokenStamp: ""     // the token file's mtime and size, last seen
   property string settingsSeen: ""
+
+  // Each round of requests keeps the site and email it started with, so new
+  // settings halfway never send one account's data to another.
+  property var run: ({ site: "", email: "", seen: -1 })
+  function stale() { return run.seen !== round }
+  property int round: 0              // goes up when the settings or token change
+
+  // Status changes waiting for Jira: { taskId, want }, where want is null to
+  // only list what Jira offers, { status } or one of those offers.
+  property var moves: []
+  // The task whose status is being chosen, or whose change failed.
+  property var change: null          // { taskId, options, busy, problem }
+  property var recent: ({})          // changes just confirmed, by issue id
+  property var steps: ({})           // each project's statuses, asked once an hour
+  property double stepsAt: 0
 
   // off: turned off in settings. setup: a setting or the token isn't right.
   readonly property string state: !check.on ? "off"
@@ -42,16 +58,60 @@ Item {
   readonly property string fake: Quickshell.env("TG_JIRA_FAKE") || ""
   readonly property int maxBytes: Model.MAX_BYTES
 
-  onSettingsChanged: {
-    account = null
+  // On check, not settings: check is worked out from settings a step later.
+  onCheckChanged: {
     // New settings deserve a try at once, even after Jira refused the old ones.
     var seen = JSON.stringify(check)
     if (seen !== settingsSeen) {
       settingsSeen = seen
-      pauseUntil = 0
-      failures = 0
+      startOver()
     }
     checkToken()
+  }
+
+  function startOver() {
+    round++
+    account = null
+    lastSync = 0
+    steps = {}
+    recent = {}
+    moves = []
+    change = null
+    problem = ""
+    pauseUntil = 0
+    failures = 0
+  }
+
+  // Replaces the token file, readable by the user alone from the start. The
+  // token goes over stdin, never in an argument. Calls done(ok).
+  function saveToken(text, done) {
+    var token = Jira.cleanToken(text)
+    if (token === null) return done(false)
+    tokenWriter.done = done
+    tokenWriter.command = ["sh", "-c", "umask 077; mkdir -p -- \"$1\" && t=$(mktemp \"$1/.jira-token.XXXXXX\") || exit 1\n"
+      + "IFS= read -r v && printf '%s\\n' \"$v\" > \"$t\" && mv -f -- \"$t\" \"$1/jira-token\" || { rm -f -- \"$t\"; exit 1; }", "sh", configDir]
+    tokenWriter.running = true
+    tokenWriter.write(token + "\n")
+  }
+
+  function deleteToken() {
+    tokenWriter.done = null
+    tokenWriter.command = ["rm", "-f", "--", tokenPath]
+    tokenWriter.running = true
+  }
+
+  Process {
+    id: tokenWriter
+    property var done: null
+    stdinEnabled: true
+    onExited: function(exitCode) {
+      if (exitCode === 0) {
+        root.startOver()
+        root.tokenStamp = ""
+        root.checkToken()
+      }
+      if (done) done(exitCode === 0)
+    }
   }
 
   function syncNow() {
@@ -64,44 +124,142 @@ Item {
     // Refused credentials are tried again only once the token file changes.
     if (problem === "auth" && Date.now() < pauseUntil) return checkToken()
     if (Date.now() < pauseUntil || !store.ready || store.readOnly) return
+    start(searchAll)
+  }
+
+  // Begins a round, knowing who the user is.
+  function start(then) {
     busy = true
-    if (account) searchAll()
-    else request("GET", "/rest/api/3/myself", "", function(reply) {
+    run = { site: check.site, email: check.email, seen: round }
+    if (account) return then()
+    read("GET", "/rest/api/3/myself", "", function(reply) {
+      // No Jira answers at this address.
+      if (reply.status === 404) return failed({ problem: "site" })
       if (!reply.ok) return failed(reply)
-      account = { accountId: String(reply.json.accountId || ""), displayName: String(reply.json.displayName || "") }
-      if (!account.accountId) return failed({ problem: "reply" })
-      searchAll()
+      var id = Model.cleanAccountId(reply.json.accountId)
+      if (!id) return failed({ problem: "reply" })
+      account = { accountId: id, displayName: String(reply.json.displayName || ""), site: run.site }
+      then()
     })
   }
 
   function searchAll() {
-    search(Jira.EPIC_JQL, function(epics) {
-      search(Jira.TASK_JQL, function(tasks) {
-        var next = Jira.sync(store.data_, epics, tasks, account, Date.now())
-        if (!Model.same(next, store.data_)) store.apply(next)
-        lastSync = Date.now()
-        problem = ""
-        failures = 0
-        sendQueue()
+    search(Jira.EPIC_JQL, function(epics, allEpics) {
+      search(Jira.TASK_JQL, function(tasks, allTasks) {
+        askSteps(Jira.projects(tasks), function() {
+          var now = Date.now()
+          var next = Jira.sync(store.data_, epics, Jira.withRecent(tasks, recent, now), account, now,
+            { complete: allEpics && allTasks, steps: steps })
+          if (!Model.same(next, store.data_)) store.apply(next)
+          lastSync = now
+          problem = ""
+          failures = 0
+          sendQueue()
+        })
       })
     })
   }
 
-  // All pages of one query, up to 21 of 100 issues.
+  // All pages of one query, up to 21 of 100 issues. Calls done(issues,
+  // complete), where complete is false when Jira has more than was read.
   function search(jql, done) {
     var issues = []
     function page(token, count) {
       var body = { jql: jql, fields: Jira.FIELDS, maxResults: 100 }
       if (token) body.nextPageToken = token
-      request("POST", "/rest/api/3/search/jql", JSON.stringify(body), function(reply) {
+      read("POST", "/rest/api/3/search/jql", JSON.stringify(body), function(reply) {
         if (!reply.ok || !Array.isArray(reply.json.issues)) return failed(reply.ok ? { problem: "reply" } : reply)
         issues = issues.concat(reply.json.issues)
-        var more = reply.json.isLast === false && typeof reply.json.nextPageToken === "string"
-        if (more && count < 21) page(reply.json.nextPageToken, count + 1)
-        else done(issues)
+        var next = reply.json.nextPageToken
+        var more = reply.json.isLast === false || (reply.json.isLast !== true && !!next)
+        if (more && typeof next === "string" && next !== "" && count < 21) page(next, count + 1)
+        else done(issues, !more)
       })
     }
     page("", 1)
+  }
+
+  // The statuses of each project, so an epic's group can show them all. The
+  // sync goes on without them if Jira doesn't answer.
+  function askSteps(projects, done) {
+    if (Date.now() - stepsAt > 3600 * 1000) {
+      steps = {}
+      stepsAt = Date.now()
+    }
+    var missing = projects.filter(function(p) { return !steps[p] }).slice(0, 10)
+    function next() {
+      if (missing.length === 0) return done()
+      var project = missing.shift()
+      read("GET", "/rest/api/3/project/" + project + "/statuses", "", function(reply) {
+        // "Not allowed" is remembered too; no answer is asked for again.
+        if (reply.ok || reply.status === 403 || reply.status === 404) steps[project] = reply.ok ? Jira.projectSteps(reply.json) : {}
+        else missing = []
+        next()
+      })
+    }
+    next()
+  }
+
+  // ---- status changes. The panel shows a new status once Jira has made it.
+
+  function moving(taskId) {
+    return moves.some(function(m) { return m.taskId === taskId && m.want !== null })
+  }
+
+  // want: null lists the statuses Jira offers; { status } takes the only one
+  // of that kind, or asks when there are several; an offer is that one.
+  function changeStatus(taskId, want) {
+    if (moving(taskId)) return
+    var trouble = state === "off" || state === "setup" ? "setup" : Date.now() < pauseUntil ? problem : ""
+    if (trouble !== "" || want === null) change = { taskId: taskId, options: [], busy: trouble === "", problem: trouble }
+    else if (change && change.taskId === taskId) change = null
+    if (trouble !== "") return
+    moves = moves.concat([{ taskId: taskId, want: want }])
+    // Queued time goes first: Jira may take no worklogs on a closed issue.
+    if (!busy) start(sendQueue)
+  }
+
+  function closeChange() { change = null }
+
+  function nextMove() {
+    var move = moves[0]
+    var task = Model.find(store.data_.tasks, move.taskId)
+    function end(options, trouble) {
+      moves = moves.filter(function(m) { return m !== move })
+      var open = change !== null && change.taskId === move.taskId
+      // A list closed before it came stays closed.
+      if (move.want === null && !open) return finish()
+      if (move.want === null && !options && !trouble) change = null
+      else if (options || trouble) change = { taskId: move.taskId, options: options || [], busy: false, problem: trouble }
+      finish()
+    }
+    if (!task || !task.jira || !Jira.sameSource(store.data_.jiraAccount, account)) return end(null, "")
+    if (Date.now() < pauseUntil) return end(null, problem)
+    var path = "/rest/api/3/issue/" + task.jira.key + "/transitions"
+    function trouble(reply) {
+      // Not allowed on this one issue is not a refused token.
+      if (reply.status === 403) return "rejected"
+      if (reply.problem === "auth" || reply.problem === "rate") note(reply)
+      return reply.problem
+    }
+    function make(option) {
+      write(path, JSON.stringify({ transition: { id: option.id } }), function(reply) {
+        if (!reply.ok) return end(null, trouble(reply))
+        if (!stale()) {
+          recent[task.jira.id] = { name: option.name, status: option.status, until: Date.now() + 30000 }
+          store.apply(Jira.moved(store.data_, move.taskId, option, Date.now()))
+        }
+        end(null, "")
+      })
+    }
+    if (move.want && move.want.id) return make(move.want)
+    read("GET", path, "", function(reply) {
+      if (!reply.ok) return end(null, trouble(reply))
+      var options = Jira.options(reply.json.transitions, task)
+      var only = move.want ? Jira.choose(options, move.want) : null
+      if (only) make(only)
+      else end(options, options.length === 0 ? "none" : "")
+    })
   }
 
   // ---- worklogs: one at a time, at most 10 a round (Jira takes 20 writes
@@ -110,15 +268,15 @@ Item {
   function sendQueue() { sendNext(0) }
 
   function sendNext(count) {
-    var entry = Jira.nextToSend(store.data_, Date.now())
-    if (!entry || count >= 10 || !account) return finish()
+    var entry = stale() ? null : Jira.nextToSend(store.data_, Date.now(), account)
+    if (!entry || count >= 10) return finish()
     // An earlier try may have reached Jira without our hearing back: look
     // before posting again, so no time is ever logged twice.
     var unsure = Jira.uncertain(entry, Date.now())
     if (!store.apply(Jira.claim(store.data_, entry.id, Date.now()))) return finish()
     if (!unsure) return post(entry, count)
     var at = Date.parse(entry.started)
-    request("GET", "/rest/api/3/issue/" + entry.issueKey + "/worklog?startedAfter=" + (at - 60000)
+    read("GET", "/rest/api/3/issue/" + entry.issueKey + "/worklog?startedAfter=" + (at - 60000)
       + "&startedBefore=" + (at + 60000) + "&maxResults=1000", "", function(reply) {
       if (!reply.ok) return settled(entry, reply, count)
       if (Jira.alreadyLogged(entry, reply.json.worklogs, account.accountId)) {
@@ -130,8 +288,7 @@ Item {
   }
 
   function post(entry, count) {
-    var body = JSON.stringify({ timeSpentSeconds: entry.seconds, started: Jira.startedFormat(entry.started) })
-    request("POST", "/rest/api/3/issue/" + entry.issueKey + "/worklog", body, function(reply) {
+    write("/rest/api/3/issue/" + entry.issueKey + "/worklog", JSON.stringify(Jira.worklogBody(entry)), function(reply) {
       if (reply.ok) {
         store.apply(Jira.sent(store.data_, entry.id))
         return sendNext(count + 1)
@@ -140,10 +297,12 @@ Item {
     })
   }
 
-  // A worklog Jira refused (the issue is gone, or the request was wrong) is
-  // kept for the user to see and discard; anything else is tried again later.
+  // A worklog Jira refused (the issue is gone, closed, or not one the user may
+  // log time on) is kept for the user to see and discard; anything else is
+  // tried again later. A 403 here is about the issue: the same token has just
+  // read the user's name and tasks.
   function settled(entry, reply, count) {
-    if (reply.problem === "rejected") {
+    if (reply.problem === "rejected" || reply.status === 403) {
       store.apply(Jira.rejected(store.data_, entry.id))
       return sendNext(count + 1)
     }
@@ -152,6 +311,12 @@ Item {
   }
 
   function finish() {
+    if (moves.length > 0 && !stale()) {
+      if (account) return nextMove()
+      // Nobody to make them for: the round failed at the first step.
+      change = { taskId: moves[0].taskId, options: [], busy: false, problem: problem }
+      moves = []
+    }
     busy = false
     if (again) {
       again = false
@@ -160,16 +325,20 @@ Item {
   }
 
   function failed(reply) {
+    note(reply)
+    finish()
+  }
+
+  function note(reply) {
     problem = reply.problem || "reply"
     // Atlassian asks for a CAPTCHA after repeated failed logins, which stops
     // the API until you sign in on the web: wait for a new token or settings.
     if (problem === "auth") pauseUntil = Date.now() + 3600 * 1000
-    else if (problem === "rate" || problem === "server" || problem === "network") {
+    else if (problem === "rate" || problem === "server" || problem === "network" || problem === "site") {
       failures++
       var wait = reply.retryAfter > 0 ? reply.retryAfter : Math.min(600, 30 * Math.pow(2, failures - 1))
       pauseUntil = Date.now() + (wait + Math.random() * 5) * 1000
     }
-    finish()
   }
 
   // ---- the request helper
@@ -190,9 +359,20 @@ Item {
     "set -o pipefail\n" +
     "printf 'user = \"%s:%s\"\\n' \"$email\" \"$tok\" | curl \"$@\" -- \"$url\" | head -c \"$max\"\n"
 
+  // A read whose settings changed meanwhile is dropped, and the round ends.
+  // A write is always followed up: Jira may have taken it.
+  function read(method, path, body, done) {
+    request(method, path, body, function(reply) {
+      if (stale()) finish()
+      else done(reply)
+    })
+  }
+
+  function write(path, body, done) { request("POST", path, body, done) }
+
   // Calls done({ ok, status, json, problem, retryAfter }).
   function request(method, path, body, done) {
-    var url = "https://" + check.site + path
+    var url = "https://" + run.site + path
     var command = fake !== ""
       ? ["sh", fake + "/fake.sh", method, url]
       : ["sh", "-c", helper, "sh", method, url, String(maxBytes + 1), tokenPath]
@@ -203,7 +383,7 @@ Item {
       done(reply(exitCode, out, err))
     })
     proc.running = true
-    proc.write(check.email + "\n" + body + "\n")
+    proc.write(run.email + "\n" + body + "\n")
   }
 
   function reply(exitCode, out, err) {

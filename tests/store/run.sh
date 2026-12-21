@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in race fail large merge jira jira-send jira-retry jira-auth; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
@@ -21,6 +21,7 @@ for scenario in race fail large merge jira jira-send jira-retry jira-auth; do
       echo TIMEOUT > "$fake/post.1"
       printf '%s\n' 200 '{"worklogs":[{"author":{"accountId":"acc-1"},"started":"2026-12-19T09:00:00.000+0000","timeSpentSeconds":300}]}' > "$fake/get"
     fi
+    [ "$scenario" = jira-setup ] && rm -r "$work/confighome/omarchy-task-groups"
     [ "$scenario" = jira-auth ] && printf '%s\n' 401 '{}' > "$fake/myself" ;;
   esac
   if [ "$scenario" = large ]; then
@@ -38,6 +39,11 @@ for scenario in race fail large merge jira jira-send jira-retry jira-auth; do
   echo "$scenario:"
   printf '%s\n' "$out" | grep -E 'qml.*: |ERROR' | sed 's/^.*qml[^:]*: /  /'
   printf '%s\n' "$out" | grep -q 'PASS$' || status=1
+  if [ "$scenario" = jira-setup ]; then
+    token="$work/confighome/omarchy-task-groups/jira-token"
+    echo "  token file: mode $(stat -c %a "$token"), files beside it: $(($(ls -A "$(dirname "$token")" | wc -l) - 1))"
+    [ "$(stat -c %a "$token")" = 600 ] && [ "$(cat "$token")" = pasted-test-token-9876543210 ] || status=1
+  fi
   chmod -R u+w "$work"
   rm -rf "$work"
 done

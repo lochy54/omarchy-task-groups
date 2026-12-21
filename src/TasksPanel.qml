@@ -10,6 +10,7 @@ Item {
   property var anchorItem: null
   required property var store
   required property var strings
+  property var saveSettings: null
   property bool opened: false
 
   function open() {
@@ -40,6 +41,7 @@ Item {
       shown: root.opened
       store: root.store
       strings: root.strings
+      saveSettings: root.saveSettings
       onCloseRequested: root.close()
     }
   }

@@ -3,7 +3,6 @@
 // Jira Cloud logic with no I/O: settings, mapping search results onto the task
 // data, and the worklog queue. Jira.qml does the requests.
 
-var SITE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/
 var EMAIL = /^[^"\\\s]{3,254}$/
 var TOKEN = /^[A-Za-z0-9_=+\/.-]{16,1024}$/
 
@@ -13,9 +12,16 @@ function checkSettings(settings) {
   var site = String(settings.jiraSite || "").trim().toLowerCase()
   var email = String(settings.jiraEmail || "").trim()
   var problems = []
-  if (!SITE.test(site)) problems.push("site")
+  if (!Model.JIRA_SITE.test(site)) problems.push("site")
   if (!EMAIL.test(email) || email.indexOf("@") < 1) problems.push("email")
   return { on: settings.jira === "On", site: site, email: email, problems: problems }
+}
+
+// The site from what someone types or pastes: a bare name, an address, or a
+// whole link to a page in Jira.
+function siteFrom(text) {
+  var site = String(text || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "")
+  return site !== "" && site.indexOf(".") < 0 ? site + ".atlassian.net" : site
 }
 
 // statLine is `stat -c '%a %u'` of the token file, or "" if there is none.
@@ -58,19 +64,91 @@ function valid(issue) {
 function groupIdFor(epicId) { return "jira-" + epicId }
 function taskIdFor(issueId) { return "jira-" + issueId }
 
+function statusOf(fields) { return STATUS_OF[category(fields)] }
+
+function stepName(fields) { return Model.cleanLine(fields.status && fields.status.name, 60) }
+
+// The project part of an issue key.
+function project(key) { return key.slice(0, key.lastIndexOf("-")) }
+
+function projects(tasks) {
+  var seen = {}
+  ;(tasks || []).forEach(function(t) { if (valid(t)) seen[project(t.key)] = true })
+  return Object.keys(seen)
+}
+
+// Statuses by issue type, from /project/<key>/statuses.
+function projectSteps(types) {
+  var out = {}
+  ;(Array.isArray(types) ? types : []).forEach(function(type) {
+    if (!type || !Array.isArray(type.statuses)) return
+    out[String(type.id)] = Model.cleanSteps(type.statuses.map(function(s) {
+      var key = s && s.statusCategory ? s.statusCategory.key : ""
+      return { name: s && s.name, status: STATUS_OF[key] }
+    }))
+  })
+  return out
+}
+
+// Whether what's in data came from this account on this site. A file from
+// 1.3.0 doesn't say which site: the same account is taken to be on the same.
+function sameSource(known, account) {
+  return !!known && known.accountId === account.accountId && (known.site === account.site || !known.site)
+}
+
+// Drops these groups and the Jira tasks in them. Tasks added there by hand are
+// the user's own, so they stay, outside any group. Timers stop first, while
+// their time still has an issue to go to.
+function dropGroups(d, gone, nowMs) {
+  d.tasks.forEach(function(t) { if (gone[t.groupId] && t.timer.isRunning) Model.stop(d, t, nowMs) })
+  d.tasks = d.tasks.filter(function(t) { return !(gone[t.groupId] && t.jira) })
+  d.tasks.forEach(function(t) {
+    if (!gone[t.groupId]) return
+    t.groupId = ""
+    t.unloggedSeconds = 0
+    t.comment = ""
+  })
+  d.groups = d.groups.filter(function(g) { return !gone[g.id] })
+}
+
+// After disconnecting: everything from Jira goes. Tasks added by hand stay,
+// and so do worklogs not sent yet, for when the same account connects again.
+function forget(data, nowMs) {
+  var d = Model.copy(data)
+  var all = {}
+  d.groups.forEach(function(g) { if (g.jira) all[g.id] = true })
+  dropGroups(d, all, nowMs)
+  d.tasks = d.tasks.filter(function(t) { return !t.jira })
+  d.jiraAccount = null
+  d.jiraHidden = 0
+  return d
+}
+
 // Makes the Jira part of data match a search: epics assigned to the user, and
 // the user's tasks under an epic. Groups and tasks made by hand are left
-// alone, except tasks added to an epic's group, which go with the group.
-function sync(data, epics, tasks, account, nowMs) {
+// alone. options.complete is false when Jira didn't send everything: then
+// nothing is removed. options.steps holds projectSteps() by project.
+function sync(data, epics, tasks, account, nowMs, options) {
+  var complete = !options || options.complete !== false
+  var steps = (options && options.steps) || {}
   var d = Model.copy(data)
   if (!d.pendingWorklogs) d.pendingWorklogs = []
+
+  // Another site or account: ids mean something else there, so start afresh.
+  if (!sameSource(d.jiraAccount, account)) {
+    var old = {}
+    d.groups.forEach(function(g) { if (g.jira) old[g.id] = true })
+    dropGroups(d, old, nowMs)
+    d.tasks = d.tasks.filter(function(t) { return !t.jira })
+  }
+  d.jiraAccount = { accountId: account.accountId, displayName: Model.clean(account.displayName, 100), site: account.site }
 
   // Which epics get a group: the user's, and the parents of the user's tasks.
   var wanted = {}, order = []
   function want(issue, mine, updated) {
     var id = String(issue.id)
     if (!wanted[id]) {
-      wanted[id] = { key: issue.key, id: id, summary: issue.fields.summary, mine: false, updated: 0 }
+      wanted[id] = { key: issue.key, id: id, summary: issue.fields.summary, mine: false, updated: 0, steps: [] }
       order.push(id)
     }
     if (mine) wanted[id].mine = true
@@ -85,77 +163,126 @@ function sync(data, epics, tasks, account, nowMs) {
     var parent = t.fields.parent
     if (!valid(parent) || !isEpic(parent.fields) || category(parent.fields) === "done") return
     want(parent, false, t.fields.updated)
+    var types = steps[project(t.key)] || {}
+    var type = t.fields.issuetype ? String(t.fields.issuetype.id) : ""
+    wanted[String(parent.id)].steps = wanted[String(parent.id)].steps.concat(types[type] || [])
     mineTasks.push(t)
   })
 
-  // Room left after the manual groups; the most recently updated epics win.
-  var manual = d.groups.filter(function(g) { return !g.jira }).length
-  var room = Math.max(0, Model.MAX_GROUPS - manual)
-  order.sort(function(a, b) { return wanted[b].updated - wanted[a].updated })
+  // Room left after the groups that stay anyway. Epics holding tasks added by
+  // hand come first, then the most recently updated.
+  var shown = {}, holding = {}
+  d.groups.forEach(function(g) { if (g.jira) shown[g.jira.id] = true })
+  d.tasks.forEach(function(t) {
+    var g = !t.jira && t.groupId ? Model.find(d.groups, t.groupId) : null
+    if (g && g.jira) holding[g.jira.id] = true
+  })
+  var staying = d.groups.filter(function(g) { return !g.jira || (!complete && !wanted[g.jira.id]) }).length
+  var room = Math.max(0, Model.MAX_GROUPS - staying)
+  function rank(id) { return holding[id] ? 2 : !complete && shown[id] ? 1 : 0 }
+  order.sort(function(a, b) { return rank(b) - rank(a) || wanted[b].updated - wanted[a].updated })
   var kept = {}
   order.slice(0, room).forEach(function(id) { kept[id] = true })
   d.jiraHidden = Math.max(0, order.length - room)
 
-  // Groups whose epic went: their tasks go too, timers stopped first.
   var gone = {}
-  d.groups.forEach(function(g) { if (g.jira && !kept[g.jira.id]) gone[g.id] = true })
-  d.tasks.forEach(function(t) { if (gone[t.groupId] && t.timer.isRunning) Model.stop(d, t, nowMs) })
-  d.tasks = d.tasks.filter(function(t) { return !gone[t.groupId] })
-  d.groups = d.groups.filter(function(g) { return !gone[g.id] })
+  d.groups.forEach(function(g) { if (g.jira && !kept[g.jira.id] && (complete || wanted[g.jira.id])) gone[g.id] = true })
+  dropGroups(d, gone, nowMs)
 
   order.forEach(function(id) {
     if (!kept[id]) return
     var e = wanted[id]
     var name = Model.cleanName(e.summary) || e.key
     var g = Model.find(d.groups, groupIdFor(id))
+    var link = { key: e.key, id: id, mine: e.mine, steps: Model.cleanSteps(e.steps) }
     if (g) {
+      // Without an answer about statuses, the ones known before stay.
+      if (link.steps.length === 0) link.steps = g.jira.steps || []
       g.name = name
-      g.jira = { key: e.key, id: id, mine: e.mine }
+      g.jira = link
     } else {
-      d.groups.push({ id: groupIdFor(id), name: name, slot: Model.freeSlot(d.groups), jira: { key: e.key, id: id, mine: e.mine } })
+      d.groups.push({ id: groupIdFor(id), name: name, slot: Model.freeSlot(d.groups), jira: link })
     }
   })
 
-  // Tasks: Jira's title always; Jira's status only when it changed on Jira.
+  // Tasks: title, epic and status are always Jira's.
   var present = {}
   mineTasks.forEach(function(t) {
     var epicId = String(t.fields.parent.id)
     if (!kept[epicId]) return
     var id = taskIdFor(t.id)
-    var cat = category(t.fields)
-    var title = Model.clean(t.fields.summary, Model.MAX_TEXT) || t.key
     present[id] = true
     var task = Model.find(d.tasks, id)
     if (!task) {
       if (d.tasks.length >= Model.MAX_TASKS) return
-      d.tasks.unshift({
-        id: id, title: title, status: STATUS_OF[cat], groupId: groupIdFor(epicId),
-        createdAt: new Date(nowMs).toISOString(), completedAt: cat === "done" ? new Date(nowMs).toISOString() : null,
-        timeSpentSeconds: 0, unloggedSeconds: 0, timer: { isRunning: false, lastStartedAt: null },
-        jira: { key: t.key, id: String(t.id), seen: cat }
-      })
-      return
-    }
-    task.title = title
-    task.groupId = groupIdFor(epicId)
-    if (task.jira.seen !== cat) {
-      var status = STATUS_OF[cat]
-      if (status !== task.status) {
-        if (status !== "in_progress") Model.stop(d, task, nowMs)
-        task.status = status
-        task.completedAt = status === "done" ? new Date(nowMs).toISOString() : null
+      task = {
+        id: id, title: "", status: "todo", groupId: "", createdAt: new Date(nowMs).toISOString(), completedAt: null,
+        timeSpentSeconds: 0, unloggedSeconds: 0, comment: "", timer: { isRunning: false, lastStartedAt: null },
+        jira: { key: t.key, id: String(t.id), step: "" }
       }
+      d.tasks.unshift(task)
     }
-    task.jira = { key: t.key, id: String(t.id), seen: cat }
+    task.title = Model.clean(t.fields.summary, Model.MAX_TEXT) || t.key
+    task.groupId = groupIdFor(epicId)
+    task.jira.key = t.key
+    setStep(d, task, { name: stepName(t.fields), status: statusOf(t.fields) }, nowMs)
   })
 
   // Jira tasks no longer in the search: unassigned, or closed long ago.
-  d.tasks.forEach(function(t) { if (t.jira && !present[t.id] && t.timer.isRunning) Model.stop(d, t, nowMs) })
-  d.tasks = d.tasks.filter(function(t) { return !t.jira || present[t.id] })
-
-  if (account && typeof account.accountId === "string")
-    d.jiraAccount = { accountId: account.accountId, displayName: Model.clean(account.displayName, 100) }
+  if (complete) {
+    d.tasks.forEach(function(t) { if (t.jira && !present[t.id] && t.timer.isRunning) Model.stop(d, t, nowMs) })
+    d.tasks = d.tasks.filter(function(t) { return !t.jira || present[t.id] })
+  }
   return d
+}
+
+// ---- status changes, made in Jira first
+
+// Puts a task in the status Jira has it in.
+function setStep(d, task, step, nowMs) {
+  if (step.status === "done" && task.timer.isRunning) Model.stop(d, task, nowMs)
+  if (step.status !== "done") task.completedAt = null
+  else if (task.status !== "done" || !task.completedAt) task.completedAt = new Date(nowMs).toISOString()
+  task.status = step.status
+  task.jira.step = Model.cleanLine(step.name, 60)
+}
+
+function moved(data, taskId, step, nowMs) {
+  var d = Model.copy(data)
+  var task = Model.find(d.tasks, taskId)
+  if (task && task.jira) setStep(d, task, step, nowMs)
+  return d
+}
+
+// What /transitions offers a task, leaving out the status it is in. `via` is
+// the transition's own name.
+function options(transitions, task) {
+  return (Array.isArray(transitions) ? transitions : []).filter(function(t) {
+    return t && Model.JIRA_ID.test(t.id) && t.isAvailable !== false && t.to && t.to.statusCategory
+      && STATUS_OF[t.to.statusCategory.key] && Model.cleanLine(t.to.name, 60)
+  }).map(function(t) {
+    return { id: String(t.id), name: Model.cleanLine(t.to.name, 60), status: STATUS_OF[t.to.statusCategory.key], via: Model.cleanLine(t.name, 60) }
+  }).filter(function(o) {
+    return !(o.status === task.status && o.name === task.jira.step)
+  }).slice(0, Model.MAX_STEPS)
+}
+
+// The one option that gives the wanted status, or null when there are none or
+// several to choose from.
+function choose(options, want) {
+  var fits = options.filter(function(o) { return o.status === want.status })
+  return fits.length === 1 ? fits[0] : null
+}
+
+// Jira's search can lag a few seconds behind a change. recent holds, by issue
+// id, the statuses just confirmed; until they expire they win over a search.
+function withRecent(tasks, recent, nowMs) {
+  var key = { todo: "new", in_progress: "indeterminate", done: "done" }
+  ;(tasks || []).forEach(function(t) {
+    var r = valid(t) ? recent[String(t.id)] : null
+    if (r && nowMs < r.until) t.fields.status = { name: r.name, statusCategory: { key: key[r.status] } }
+  })
+  return tasks
 }
 
 // ---- the worklog queue
@@ -164,13 +291,25 @@ function target(data, task) { return Model.worklogTarget(data, task) }
 
 var CLAIM_MS = 2 * 60 * 1000
 
-// The next worklog to send: not refused by Jira, and not being sent right now
-// (a claim older than two minutes is taken to have died).
-function nextToSend(data, nowMs) {
+// Whether a worklog was made for this account ({ accountId, site }). Any other
+// is never sent: its issue key means nothing there, or somebody else's issue.
+function belongs(entry, account) {
+  return !!account && !!entry.site && entry.site === account.site && entry.accountId === account.accountId
+}
+
+// Worklogs that won't go out on their own: refused by Jira, or made for
+// another site or account.
+function unsendable(data) {
+  return (data.pendingWorklogs || []).filter(function(w) { return w.problem === "rejected" || !belongs(w, data.jiraAccount) })
+}
+
+// The next worklog to send: this account's, not refused by Jira, and not being
+// sent right now (a claim older than two minutes is taken to have died).
+function nextToSend(data, nowMs, account) {
   var list = data.pendingWorklogs || []
   for (var i = 0; i < list.length; i++) {
     var w = list[i]
-    if (w.problem !== "") continue
+    if (w.problem !== "" || !belongs(w, account)) continue
     if (w.sendingSince && nowMs - Date.parse(w.sendingSince) < CLAIM_MS) continue
     return w
   }
@@ -225,4 +364,11 @@ function alreadyLogged(entry, worklogs, accountId) {
 // Jira wants "2026-12-19T09:30:00.000+0000".
 function startedFormat(iso) {
   return new Date(Date.parse(iso)).toISOString().replace("Z", "+0000")
+}
+
+// The body of a worklog; the comment in Jira's document format.
+function worklogBody(entry) {
+  var body = { timeSpentSeconds: entry.seconds, started: startedFormat(entry.started) }
+  if (entry.comment) body.comment = { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: entry.comment }] }] }
+  return body
 }

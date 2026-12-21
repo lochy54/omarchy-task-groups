@@ -2,7 +2,8 @@
 # Stands in for Jira.qml's curl helper in tests: same stdin (email, then
 # body), same output (the body on stdout, "HTTP <code> <retry-after>" on
 # stderr, exit 28 for a timeout). Replies come from files beside it:
-#   myself, epics, tasks, post, get  - "<code> [retry-after]", then the body
+#   myself, epics, tasks, post, get, statuses, transitions, move
+#                                    - "<code> [retry-after]", then the body
 #   <name>.<n>                       - the reply to the n-th such request
 # Every request is appended to ./log.
 dir=$(dirname "$0")
@@ -11,10 +12,12 @@ IFS= read -r body
 case "$2" in
   */myself) f=myself ;;
   */search/jql) case "$body" in *Epic*) f=epics ;; *) f=tasks ;; esac ;;
+  */project/*/statuses) f=statuses ;;
+  */transitions) if [ "$1" = POST ]; then f=move; else f=transitions; fi ;;
   */worklog*) if [ "$1" = POST ]; then f=post; else f=get; fi ;;
   *) f=unknown ;;
 esac
-printf '%s %s %s %s\n' "$1" "$f" "$email" "$body" >> "$dir/log"
+printf '%s %s %s %s %s\n' "$1" "$f" "$email" "$2" "$body" >> "$dir/log"
 n=$(( $(cat "$dir/$f.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$dir/$f.count"
 reply="$dir/$f.$n"

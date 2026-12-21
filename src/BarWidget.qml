@@ -29,6 +29,11 @@ BarWidget {
   function passSettings() {
     if (sharedStore && typeof sharedStore.applySettings === "function") sharedStore.applySettings(root.settings)
   }
+  // Keeps this widget's other settings as they are.
+  function saveSettings(changes) {
+    if (!bar || !bar.shell || typeof bar.shell.updateEntryInline !== "function") return false
+    return bar.shell.updateEntryInline(moduleName, Object.assign({}, root.settings, changes))
+  }
   onSharedStoreChanged: passSettings()
   onSettingsChanged: passSettings()
   onOpenedChanged: if (opened && sharedStore && sharedStore.jira) sharedStore.jira.syncNow()
@@ -64,5 +69,6 @@ BarWidget {
     anchorItem: button
     store: taskStore
     strings: catalog
+    saveSettings: root.saveSettings
   }
 }

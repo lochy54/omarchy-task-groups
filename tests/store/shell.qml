@@ -12,6 +12,11 @@
 //               Jira's worklogs and doesn't post again
 //   jira-auth   after Jira refuses the token, polls leave Jira alone until the
 //               token file changes
+//   jira-move   closing a task closes it in Jira, after its worklog; with two
+//               statuses to choose from, nothing happens until one is chosen
+//   jira-setup  a token typed in the panel makes the connection work, and is
+//               saved for the user's eyes only (run.sh checks the file)
+//   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -240,6 +245,107 @@ ShellRoot {
   }
   property int authFirst: -1
   property int authPolled: -1
+
+  // ---- jira-move
+  property int moveStep: 0
+  property var seen: ({})
+  Timer {
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-move" && a.ready
+    onTriggered: {
+      var task = Model.find(a.data_.tasks, "jira-11")
+      shell.moveStep++
+      if (shell.moveStep === 1) {
+        a.applySettings(shell.jiraSettings)
+        a.jira.syncNow()
+      } else if (shell.moveStep === 2) {
+        shell.seen.tabs = Model.tabs(a.data_, "jira-1").map(function(t) { return t.name }).join(",")
+        a.jira.changeStatus("jira-11", { status: "in_progress" }) // two of those
+      } else if (shell.moveStep === 3) {
+        shell.seen.asked = a.jira.change ? a.jira.change.options.map(function(o) { return o.name }).join(",") : "nothing"
+        shell.seen.untouched = task.status === "todo" && shell.fakeRequests("POST move").length === 0
+        a.jira.changeStatus("jira-11", a.jira.change.options[1])
+      } else if (shell.moveStep === 4) {
+        shell.seen.chosen = task.jira.step
+        var d = Model.toggleTimer(a.data_, "jira-11", shell.sessionStart)
+        a.apply(Model.pauseTask(d, "jira-11", shell.sessionStart + 300000))
+        a.jira.changeStatus("jira-11", { status: "done" })
+      } else if (shell.moveStep === 5) {
+        a.jira.syncNow() // the fake's search still says "Da fare"
+      } else if (shell.moveStep === 7) {
+        stop()
+        var file = Model.parse(shell.fileText())
+        var saved = Model.find(file.tasks, "jira-11")
+        var writes = shell.fakeRequests("POST").filter(function(l) { return / (post|move) /.test(l) })
+          .map(function(l) { return l.split(" ")[1] + (/"id":"(\d+)"/.exec(l) || ["", ""])[1] }).join(",")
+        var good = shell.seen.tabs === "Da fare,In corso,In revisione,Completata" && shell.seen.asked === "In corso,In revisione,Completata"
+          && shell.seen.untouched && shell.seen.chosen === "In revisione" && writes === "move31,post,move41"
+          && saved.status === "done" && saved.jira.step === "Completata" && a.jira.change === null
+        shell.finish(good, ["tabs=" + shell.seen.tabs + " asked=" + shell.seen.asked + " chosen=" + shell.seen.chosen
+          + " writes=" + writes + " ended=" + saved.jira.step + "/" + saved.status])
+      }
+    }
+  }
+
+  // ---- jira-setup
+  property int setupStep: 0
+  Timer {
+    interval: 1200
+    repeat: true
+    running: shell.scenario === "jira-setup" && a.ready
+    onTriggered: {
+      shell.setupStep++
+      if (shell.setupStep === 1) {
+        a.applySettings(shell.jiraSettings)
+      } else if (shell.setupStep === 2) {
+        shell.seen.before = a.jira.state + "/" + a.jira.tokenState
+        a.jira.saveToken("no good", function(ok) { shell.seen.bad = ok })
+        a.jira.saveToken(" pasted-test-token-9876543210\n", function(ok) { shell.seen.saved = ok })
+      } else if (shell.setupStep === 4) {
+        stop()
+        var good = shell.seen.before === "setup/missing" && shell.seen.bad === false && shell.seen.saved === true
+          && a.jira.state === "ok" && a.data_.groups.length === 1
+        shell.finish(good, ["before=" + shell.seen.before + " bad token taken=" + shell.seen.bad + " saved=" + shell.seen.saved
+          + " after=" + a.jira.state])
+      }
+    }
+  }
+
+  // ---- jira-switch
+  property int switchStep: 0
+  Timer {
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-switch" && a.ready
+    onTriggered: {
+      shell.switchStep++
+      if (shell.switchStep === 1) {
+        a.applySettings(shell.jiraSettings)
+        a.jira.syncNow()
+      } else if (shell.switchStep === 2) {
+        a.apply(Model.addTask(a.data_, "by hand", "jira-1", "mine", Date.now()))
+        var d = Model.toggleTimer(a.data_, "jira-11", shell.sessionStart)
+        a.apply(Model.toggleTimer(d, "jira-11", shell.sessionStart + 300000))
+        // A round begun for the old site, with the settings changed halfway.
+        a.jira.syncNow()
+        a.applySettings({ jira: "On", jiraSite: "other.atlassian.net", jiraEmail: "me@other.example" })
+      } else if (shell.switchStep === 5) {
+        stop()
+        var file = Model.parse(shell.fileText())
+        var posts = shell.fakeRequests("POST post")
+        var mixed = shell.fakeRequests("").filter(function(l) {
+          return l !== "" && (l.indexOf("me@other.example") >= 0) !== (l.indexOf("https://other.atlassian.net/") >= 0)
+        })
+        var mine = Model.find(file.tasks, "mine")
+        var good = posts.length === 0 && mixed.length === 0 && file.pendingWorklogs.length === 1
+          && file.pendingWorklogs[0].site === "acme.atlassian.net" && file.jiraAccount.site === "other.atlassian.net"
+          && !!mine && mine.groupId === "" && a.jira.state === "ok"
+        shell.finish(good, ["posts=" + posts.length + " mixed requests=" + mixed.length + " kept for=" + (file.pendingWorklogs[0] || {}).site
+          + " now on=" + file.jiraAccount.site + " own task kept=" + !!mine + " state=" + a.jira.state])
+      }
+    }
+  }
 
   // ---- large: run.sh leaves a file past Model.MAX_BYTES.
   Timer {

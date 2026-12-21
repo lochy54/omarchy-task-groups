@@ -1,0 +1,2 @@
+200
+[{"id":"10001","subtask":false,"statuses":[{"name":"Da fare","statusCategory":{"key":"new"}},{"name":"In corso","statusCategory":{"key":"indeterminate"}},{"name":"In revisione","statusCategory":{"key":"indeterminate"}},{"name":"Completata","statusCategory":{"key":"done"}}]}]

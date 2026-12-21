@@ -28,6 +28,13 @@ test("settings: site and email validated", () => {
   assert.equal(J.checkSettings(null).on, false)
 })
 
+test("site: a name, an address or a pasted link", () => {
+  for (const typed of ["acme", " Acme.atlassian.net ", "https://acme.atlassian.net/jira/software/projects/PRJ/boards/1?x=1", "acme.atlassian.net/"])
+    assert.equal(J.siteFrom(typed), "acme.atlassian.net", typed)
+  assert.equal(J.siteFrom(""), "")
+  assert.deepEqual(plain(J.checkSettings({ jiraSite: J.siteFrom("https://evil.com/acme.atlassian.net"), jiraEmail: "a@b.c" })).problems, ["site"])
+})
+
 test("token file mode and owner", () => {
   assert.equal(J.tokenProblem("600 1000", "1000"), "")
   assert.equal(J.tokenProblem("400 1000", "1000"), "")
@@ -48,27 +55,28 @@ test("token cleaned", () => {
 // ---- mapping Jira onto the data
 
 const NOW = Date.parse("2026-12-19T10:00:00Z")
-const status = cat => ({ statusCategory: { key: cat } })
+const NAMES = { new: "Da fare", indeterminate: "In corso", done: "Completata" }
+const status = (cat, name) => ({ name: name || NAMES[cat], statusCategory: { key: cat } })
 function epic(n, summary, cat = "indeterminate", updated = "2026-12-18T10:00:00.000+0000") {
   return { id: String(n), key: "PRJ-" + n, fields: { summary, status: status(cat), issuetype: { hierarchyLevel: 1 }, updated } }
 }
-function task(n, summary, cat, parent) {
+function task(n, summary, cat, parent, step) {
   return {
     id: String(n), key: "PRJ-" + n,
     fields: {
-      summary, status: status(cat), issuetype: { hierarchyLevel: 0 }, updated: "2026-12-18T10:00:00.000+0000",
+      summary, status: status(cat, step), issuetype: { id: "10001", hierarchyLevel: 0 }, updated: "2026-12-18T10:00:00.000+0000",
       parent: parent && { id: parent.id, key: parent.key, fields: { summary: parent.fields.summary, status: parent.fields.status, issuetype: { hierarchyLevel: 1 } } }
     }
   }
 }
-const me = { accountId: "acc-1", displayName: "Luca" }
+const me = { accountId: "acc-1", displayName: "Luca", site: "acme.atlassian.net" }
 const byKey = (list, key) => list.find(x => x.jira && x.jira.key === key)
 
 test("epics become groups, and only mine", () => {
   const e1 = epic(1, "Website")
   const d = J.sync(M.empty(), [e1], [task(11, "Header", "new", e1)], me, NOW)
   assert.equal(d.groups.length, 1)
-  assert.deepEqual(plain(d.groups[0].jira), { key: "PRJ-1", id: "1", mine: true })
+  assert.deepEqual(plain(d.groups[0].jira), { key: "PRJ-1", id: "1", mine: true, steps: [] })
   assert.equal(d.groups[0].name, "Website")
   const t = byKey(d.tasks, "PRJ-11")
   assert.equal(t.groupId, d.groups[0].id)
@@ -94,14 +102,86 @@ test("tasks without an epic, or under a closed epic, are left out", () => {
   assert.equal(d.tasks.length, 0)
 })
 
-test("closed epic: group, its tasks and manual tasks go", () => {
+test("closed epic: its group and Jira tasks go, tasks added by hand stay", () => {
   const e1 = epic(1, "Website")
   let d = J.sync(M.empty(), [e1], [task(11, "Header", "new", e1)], me, NOW)
-  const gid = d.groups[0].id
-  d = M.addTask(d, "my own note-task", gid, "m1", NOW)
-  d = J.sync(d, [], [], me, NOW)
+  d = M.addTask(d, "my own task", d.groups[0].id, "m1", NOW)
+  d = M.toggleTimer(d, "m1", NOW)
+  d = J.sync(d, [], [], me, NOW + 120000)
   assert.equal(d.groups.length, 0)
-  assert.equal(d.tasks.length, 0)
+  assert.deepEqual(plain(d.tasks).map(t => [t.id, t.groupId, t.timeSpentSeconds, t.timer.isRunning]), [["m1", "", 120, false]])
+  // The session was on the epic, so it is still logged there.
+  assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.issueKey, w.seconds]), [["PRJ-1", 120]])
+})
+
+test("an incomplete search removes nothing", () => {
+  const e1 = epic(1, "Website"), e2 = epic(2, "Shop")
+  let d = J.sync(M.empty(), [e1, e2], [task(11, "Header", "new", e1), task(21, "Cart", "new", e2)], me, NOW)
+  d = M.addTask(d, "mine", "jira-2", "m1", NOW)
+  d = J.sync(d, [e1], [task(11, "Header 2", "new", e1)], me, NOW, { complete: false })
+  assert.deepEqual(plain(d.groups).map(g => g.id).sort(), ["jira-1", "jira-2"])
+  assert.deepEqual(plain(d.tasks).map(t => t.id).sort(), ["jira-11", "jira-21", "m1"])
+  assert.equal(byKey(d.tasks, "PRJ-11").title, "Header 2")
+  assert.equal(M.find(d.tasks, "m1").groupId, "jira-2")
+})
+
+test("an incomplete search never pushes groups past the limit", () => {
+  const many = []
+  for (let i = 1; i <= M.MAX_GROUPS; i++) many.push(epic(i, "e" + i))
+  let d = J.sync(M.empty(), many, [], me, NOW)
+  d = J.sync(d, [epic(900, "newer", "new", "2026-12-19T00:00:00.000+0000")], [], me, NOW, { complete: false })
+  assert.equal(d.groups.length, M.MAX_GROUPS)
+  assert.ok(!byKey(d.groups, "PRJ-900"))
+})
+
+test("past the group limit, an epic holding tasks added by hand keeps its place", () => {
+  const old = epic(1, "old", "new", "2026-01-01T00:00:00.000+0000")
+  let d = J.sync(M.empty(), [old], [], me, NOW)
+  d = M.addTask(d, "mine", "jira-1", "m1", NOW)
+  const many = [old]
+  for (let i = 2; i <= M.MAX_GROUPS + 1; i++) many.push(epic(i, "e" + i))
+  d = J.sync(d, many, [], me, NOW)
+  assert.equal(d.groups.length, M.MAX_GROUPS)
+  assert.equal(M.find(d.tasks, "m1").groupId, "jira-1")
+  assert.equal(d.jiraHidden, 1)
+})
+
+test("another site or account starts afresh, and keeps tasks added by hand", () => {
+  const e1 = epic(1, "Website")
+  for (const other of [{ ...me, site: "other.atlassian.net" }, { ...me, accountId: "acc-2" }]) {
+    let d = J.sync(M.empty(), [e1], [task(11, "Header", "new", e1)], me, NOW)
+    d = M.addTask(d, "mine", "jira-1", "m1", NOW)
+    d = M.toggleTimer(d, "jira-11", NOW)
+    // Same issue ids on the other side; even an incomplete search clears the old ones.
+    d = J.sync(d, [epic(1, "Unrelated")], [], other, NOW + 60000, { complete: false })
+    assert.deepEqual(plain(d.groups).map(g => g.name), ["Unrelated"])
+    assert.deepEqual(plain(d.tasks).map(t => [t.id, t.groupId]), [["m1", ""]])
+    assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.site, w.accountId]), [[me.site, me.accountId]])
+    assert.deepEqual(plain(d.jiraAccount), other)
+  }
+})
+
+test("disconnecting clears Jira but not the user's own tasks or unsent time", () => {
+  const e1 = epic(1, "Website")
+  let d = M.addGroup(M.empty(), "Home", "g1")
+  d = J.sync(d, [e1], [task(11, "Header", "new", e1)], me, NOW)
+  d = M.addTask(d, "mine", "jira-1", "m1", NOW)
+  d = M.toggleTimer(d, "m1", NOW)
+  d = J.forget(d, NOW + 60000)
+  assert.deepEqual(plain(d.groups).map(g => g.id), ["g1"])
+  assert.deepEqual(plain(d.tasks).map(t => [t.id, t.groupId]), [["m1", ""]])
+  assert.equal(d.jiraAccount, null)
+  assert.equal(J.nextToSend(d, NOW, me).issueKey, "PRJ-1")
+})
+
+test("a file from 1.3.0, which has no site, is adopted by the same account", () => {
+  const e1 = epic(1, "Website")
+  let d = plain(J.sync(M.empty(), [e1], [], me, NOW))
+  delete d.jiraAccount.site
+  d = M.addTask(M.parse(JSON.stringify(d)), "mine", "jira-1", "m1", NOW)
+  d = J.sync(d, [e1], [], me, NOW)
+  assert.equal(M.find(d.tasks, "m1").groupId, "jira-1")
+  assert.equal(d.jiraAccount.site, me.site)
 })
 
 test("manual groups untouched", () => {
@@ -113,18 +193,101 @@ test("manual groups untouched", () => {
   assert.deepEqual(plain(d.tasks).map(t => t.id), ["t1"])
 })
 
-test("status follows Jira only when Jira changes", () => {
+test("status always follows Jira, and isn't changed here", () => {
   const e1 = epic(1, "Website")
-  let d = J.sync(M.empty(), [e1], [task(11, "Header", "indeterminate", e1)], me, NOW)
-  const id = byKey(d.tasks, "PRJ-11").id
-  d = M.setStatus(d, id, "done", NOW)
-  d = J.sync(d, [e1], [task(11, "Header", "indeterminate", e1)], me, NOW)
-  assert.equal(byKey(d.tasks, "PRJ-11").status, "done")
+  let d = J.sync(M.empty(), [e1], [task(11, "Header", "indeterminate", e1, "In revisione")], me, NOW)
+  assert.equal(M.setStatus(d, "jira-11", "done", NOW), d)
+  assert.deepEqual([d.tasks[0].status, d.tasks[0].jira.step], ["in_progress", "In revisione"])
   d = J.sync(d, [e1], [task(11, "Header", "done", e1)], me, NOW)
-  assert.equal(byKey(d.tasks, "PRJ-11").status, "done")
+  assert.deepEqual([d.tasks[0].status, d.tasks[0].jira.step], ["done", "Completata"])
+  assert.equal(d.tasks[0].completedAt, new Date(NOW).toISOString())
   d = J.sync(d, [e1], [task(11, "Header renamed", "new", e1)], me, NOW)
-  assert.equal(byKey(d.tasks, "PRJ-11").status, "todo")
-  assert.equal(byKey(d.tasks, "PRJ-11").title, "Header renamed")
+  assert.deepEqual([d.tasks[0].status, d.tasks[0].completedAt, d.tasks[0].title], ["todo", null, "Header renamed"])
+})
+
+test("a timer leaves a Jira task's status alone, and stops when Jira closes it", () => {
+  const e1 = epic(1, "Website")
+  let d = J.sync(M.empty(), [e1], [task(11, "Header", "new", e1)], me, NOW)
+  d = M.toggleTimer(d, "jira-11", NOW)
+  assert.deepEqual([d.tasks[0].status, d.tasks[0].timer.isRunning], ["todo", true])
+  d = J.sync(d, [e1], [task(11, "Header", "new", e1)], me, NOW + 30000)
+  assert.equal(d.tasks[0].timer.isRunning, true)
+  d = J.sync(d, [e1], [task(11, "Header", "done", e1)], me, NOW + 60000)
+  assert.equal(d.tasks[0].timer.isRunning, false)
+  assert.equal(d.pendingWorklogs.length, 1)
+})
+
+// ---- Jira's own statuses
+
+const PROJECT = [
+  { id: "10001", subtask: false, statuses: [status("new"), status("done"), status("indeterminate"), status("indeterminate", "In revisione"), { name: "?" }] },
+  { id: "10002", subtask: false, statuses: [status("new", "Aperto")] }
+]
+
+test("an epic's tabs are its tasks' Jira statuses", () => {
+  const e1 = epic(1, "Website")
+  const steps = { PRJ: J.projectSteps(PROJECT) }
+  let d = J.sync(M.empty(), [e1], [task(11, "A", "indeterminate", e1, "In revisione"), task(12, "B", "new", e1)], me, NOW, { steps })
+  const tabs = M.tabs(d, "jira-1")
+  assert.deepEqual(plain(tabs).map(t => [t.name, t.status]), [["Da fare", "todo"], ["In corso", "in_progress"], ["In revisione", "in_progress"], ["Completata", "done"]])
+  d = M.addTask(d, "by hand", "jira-1", "m1", NOW)
+  const at = i => plain(M.tasksIn(d, "jira-1", tabs[i].id, tabs)).map(t => t.id)
+  assert.deepEqual([at(0).sort(), at(1), at(2), at(3)], [["jira-12", "m1"], [], ["jira-11"], []])
+  // Kept while Jira can't be asked for them, and read back the same.
+  d = J.sync(d, [e1], [task(11, "A", "indeterminate", e1, "In revisione")], me, NOW)
+  assert.equal(M.tabs(d, "jira-1").length, 4)
+  assert.ok(M.same(M.parse(M.serialize(d)), d))
+})
+
+test("tabs: a status Jira didn't list still shows; other views keep the three", () => {
+  const e1 = epic(1, "Website")
+  const d = J.sync(M.empty(), [e1], [task(11, "A", "indeterminate", e1, "Bloccata")], me, NOW)
+  assert.deepEqual(plain(M.tabs(d, "jira-1")).map(t => [t.id, t.name]), [["todo", ""], ["in_progress:bloccata", "Bloccata"], ["done", ""]])
+  assert.deepEqual(plain(M.tabs(d, "all")).map(t => t.id), ["todo", "in_progress", "done"])
+  assert.equal(M.tabFor(M.tabs(d, "jira-1"), "in_progress").id, "in_progress:bloccata")
+  assert.equal(M.tabFor(M.tabs(d, "all"), "in_progress:bloccata").id, "in_progress")
+})
+
+const transition = (id, name, cat, extra = {}) => ({ id, name: "→ " + name, to: status(cat, name), ...extra })
+
+test("transitions: what Jira offers, without where the task already is", () => {
+  const jiraTask = { status: "in_progress", jira: { step: "In corso" } }
+  const list = J.options([transition("11", "In corso", "indeterminate"), transition("21", "Completata", "done"),
+    transition("31", "Annullata", "done", { isAvailable: false }), { id: "x", to: status("new") }, null], jiraTask)
+  assert.deepEqual(plain(list), [{ id: "21", name: "Completata", status: "done", via: "→ Completata" }])
+})
+
+test("choosing: only an unambiguous status is taken without asking", () => {
+  const list = J.options([transition("21", "Completata", "done"), transition("31", "Annullata", "done"), transition("41", "Da fare", "new")], { status: "in_progress", jira: { step: "In corso" } })
+  assert.equal(J.choose(list, { status: "todo" }).id, "41")
+  assert.equal(J.choose(list, { status: "done" }), null)
+  assert.equal(J.choose(list, { status: "in_progress" }), null)
+})
+
+test("moved: the status Jira confirmed, stopping the timer when done", () => {
+  const e1 = epic(1, "Website")
+  let d = J.sync(M.empty(), [e1], [task(11, "A", "new", e1)], me, NOW)
+  d = M.toggleTimer(d, "jira-11", NOW)
+  d = J.moved(d, "jira-11", { name: "In revisione", status: "in_progress" }, NOW)
+  assert.deepEqual([d.tasks[0].status, d.tasks[0].jira.step, d.tasks[0].timer.isRunning], ["in_progress", "In revisione", true])
+  d = J.moved(d, "jira-11", { name: "Completata", status: "done" }, NOW + 60000)
+  assert.deepEqual([d.tasks[0].status, d.tasks[0].timer.isRunning, d.pendingWorklogs.length], ["done", false, 1])
+})
+
+test("a search that hasn't caught up doesn't undo a change just made", () => {
+  const e1 = epic(1, "Website")
+  const recent = { 11: { name: "Completata", status: "done", until: NOW + 30000 } }
+  const found = () => [task(11, "A", "new", e1)]
+  assert.equal(J.sync(M.empty(), [e1], J.withRecent(found(), recent, NOW), me, NOW).tasks[0].status, "done")
+  assert.equal(J.sync(M.empty(), [e1], J.withRecent(found(), recent, NOW + 30000), me, NOW).tasks[0].status, "todo")
+})
+
+test("the address of an issue, only on a real Jira site", () => {
+  const d = J.sync(M.empty(), [], [], me, NOW)
+  assert.equal(M.issueUrl(d, "PRJ-1"), "https://acme.atlassian.net/browse/PRJ-1")
+  assert.equal(M.issueUrl(d, "PRJ-1/../x"), "")
+  assert.equal(M.issueUrl(M.empty(), "PRJ-1"), "")
+  assert.equal(M.parse('{"jiraAccount":{"accountId":"a","site":"evil.com"}}').jiraAccount.site, "")
 })
 
 test("summary over 40 chars is cut; same name as a manual group is allowed", () => {
@@ -184,7 +347,7 @@ test("under a minute carries over", () => {
   assert.equal(d.pendingWorklogs.length, 0)
   assert.equal(M.find(d.tasks, id).unloggedSeconds, 50)
   d = M.toggleTimer(d, id, NOW + 100000)
-  d = M.setStatus(d, id, "done", NOW + 130000)
+  d = M.pauseTask(d, id, NOW + 130000)
   assert.deepEqual(plain(d.pendingWorklogs).map(w => w.seconds), [60])
   assert.equal(M.find(d.tasks, id).unloggedSeconds, 20)
   assert.equal(M.find(d.tasks, id).timeSpentSeconds, 80)
@@ -207,17 +370,20 @@ test("queue: claim, sent, rejected, released, discard, uncertain after 2 min", (
     d = M.toggleTimer(d, id, NOW + 60000)
   }
   const [a, b] = plain(d.pendingWorklogs)
-  assert.equal(J.nextToSend(d, NOW).id, a.id)
-  assert.equal(J.uncertain(J.nextToSend(d, NOW), NOW), false)
+  const next = at => J.nextToSend(d, at, me)
+  assert.equal(J.nextToSend(d, NOW, { ...me, site: "other.atlassian.net" }), null)
+  assert.equal(J.nextToSend(d, NOW, { ...me, accountId: "acc-2" }), null)
+  assert.equal(next(NOW).id, a.id)
+  assert.equal(J.uncertain(next(NOW), NOW), false)
   d = J.claim(d, a.id, NOW)
-  assert.equal(J.nextToSend(d, NOW + 1000).id, b.id)
-  assert.equal(J.nextToSend(d, NOW + 121000).id, a.id)
-  assert.equal(J.uncertain(J.nextToSend(d, NOW + 121000), NOW + 121000), true)
+  assert.equal(next(NOW + 1000).id, b.id)
+  assert.equal(next(NOW + 121000).id, a.id)
+  assert.equal(J.uncertain(next(NOW + 121000), NOW + 121000), true)
   d = J.released(d, a.id)
   assert.equal(J.uncertain(M.find(d.pendingWorklogs, a.id), NOW), true)
   d = J.sent(d, a.id)
   d = J.rejected(d, b.id)
-  assert.equal(J.nextToSend(d, NOW), null)
+  assert.equal(next(NOW), null)
   assert.equal(M.find(d.pendingWorklogs, b.id).problem, "rejected")
   d = J.discard(d, b.id)
   assert.equal(d.pendingWorklogs.length, 0)
@@ -254,7 +420,7 @@ test("parse keeps valid jira fields and drops broken ones", () => {
   const d = M.parse(JSON.stringify({
     groups: [{ id: "jira-1", name: "W", jira: { key: "PRJ-1", id: "1", mine: true } }, { id: "g2", name: "X", jira: { key: "bad key", id: "1" } }],
     tasks: [
-      { id: "a", title: "a", groupId: "jira-1", jira: { key: "PRJ-11", id: "11", seen: "new" }, unloggedSeconds: 30 },
+      { id: "a", title: "a", groupId: "jira-1", jira: { key: "PRJ-11", id: "11", seen: "new", step: " In  corso ", type: "10001" }, unloggedSeconds: 30 },
       { id: "b", title: "b", jira: { key: "PRJ-12", id: "x12", seen: "new" }, unloggedSeconds: -4 }
     ],
     pendingWorklogs: [
@@ -264,14 +430,35 @@ test("parse keeps valid jira fields and drops broken ones", () => {
     ],
     jiraAccount: { accountId: "acc-1", displayName: "Luca", extra: 1 }
   }))
-  assert.deepEqual(plain(d.groups[0].jira), { key: "PRJ-1", id: "1", mine: true })
+  assert.deepEqual(plain(d.groups[0].jira), { key: "PRJ-1", id: "1", mine: true, steps: [] })
   assert.equal(d.groups[1].jira, undefined)
-  assert.equal(d.tasks[0].jira.key, "PRJ-11")
+  assert.deepEqual(plain(d.tasks[0].jira), { key: "PRJ-11", id: "11", step: "In corso" })
   assert.equal(d.tasks[0].unloggedSeconds, 30)
   assert.equal(d.tasks[1].jira, undefined)
   assert.equal(d.tasks[1].unloggedSeconds, 0)
   assert.deepEqual(plain(d.pendingWorklogs).map(w => w.id), ["w1"])
-  assert.deepEqual(plain(d.jiraAccount), { accountId: "acc-1", displayName: "Luca" })
+  assert.deepEqual(plain(d.jiraAccount), { accountId: "acc-1", displayName: "Luca", site: "" })
+  // Written by 1.3.0: nobody knows whose it was, so it is never sent.
+  assert.equal(J.nextToSend(d, NOW, me), null)
+  assert.equal(d.pendingWorklogs[0].site, "")
+})
+
+test("a comment goes with the session's worklog, once", () => {
+  const e1 = epic(1, "Website")
+  let d = J.sync(M.empty(), [e1], [task(11, "A", "new", e1)], me, NOW)
+  d = M.setComment(d, "jira-11", "  Fixed the menu\n on mobile ")
+  assert.equal(d.tasks[0].comment, "Fixed the menu on mobile")
+  d = M.toggleTimer(d, "jira-11", NOW)
+  d = M.toggleTimer(d, "jira-11", NOW + 30000)
+  assert.equal(d.tasks[0].comment, "Fixed the menu on mobile") // too short to log yet
+  d = M.toggleTimer(d, "jira-11", NOW + 60000)
+  d = M.toggleTimer(d, "jira-11", NOW + 120000)
+  assert.equal(d.pendingWorklogs[0].comment, "Fixed the menu on mobile")
+  assert.equal(d.tasks[0].comment, "")
+  const body = plain(J.worklogBody(d.pendingWorklogs[0]))
+  assert.deepEqual(body.comment, { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "Fixed the menu on mobile" }] }] })
+  assert.equal(body.timeSpentSeconds, 60)
+  assert.equal("comment" in plain(J.worklogBody({ ...d.pendingWorklogs[0], comment: "" })), false)
 })
 
 test("jira items: removeTask, editTask, setGroup, renameGroup, removeGroup refuse", () => {

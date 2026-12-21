@@ -26,9 +26,15 @@ Rectangle {
   readonly property bool hasCursor: view.cursorId === item.id
   readonly property bool fromJira: !note && !!item.jira
   readonly property bool queued: !note && view.hasQueuedTime(item)
-  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking)
+  // A status change on its way to Jira, and the choice of one below the row.
+  readonly property bool moving: fromJira && view.jira !== null && view.jira.moving(item.id)
+  readonly property var change: fromJira ? view.changeOf(item.id) : null
+  // The task's status in Jira, where the tab doesn't already say it.
+  readonly property string step: fromJira && view.page === "all" ? item.jira.step : ""
+  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || change !== null)
 
   implicitHeight: line.height + (picker.active ? picker.height + Style.space(10) : 0)
+    + (statusPicker.active ? statusPicker.height + Style.space(10) : 0)
   radius: Style.cornerRadius
   color: view.dragId === item.id ? Util.alpha(accent, 0.12)
     : Util.alpha(tint, hasCursor ? 0.18 : (hot ? 0.1 : 0))
@@ -75,13 +81,23 @@ Rectangle {
       anchors.left: parent.left
       anchors.leftMargin: Style.space(36)
       anchors.baseline: title.baseline
-      width: visible ? implicitWidth + Style.space(8) : 0
+      rightPadding: Style.space(8)
       textFormat: Text.PlainText
       text: root.fromJira ? root.item.jira.key : ""
       color: Util.alpha(root.tint, root.done ? 0.5 : 0.95)
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
       font.bold: true
+      font.underline: keyMouse.containsMouse
+
+      MouseArea {
+        id: keyMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.view.openIssue(key.text)
+      }
+      Ui.PanelToolTip { visible: keyMouse.containsMouse; text: root.strings.t("task.open") }
     }
 
     Text {
@@ -89,7 +105,7 @@ Rectangle {
       visible: !root.editing
       anchors.left: key.visible ? key.right : parent.left
       anchors.leftMargin: key.visible ? 0 : (root.note ? Style.space(10) : Style.space(36))
-      anchors.right: queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right)
+      anchors.right: stepText.visible ? stepText.left : (queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right))
       anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
@@ -101,15 +117,30 @@ Rectangle {
       font.strikeout: root.done
     }
 
-    // Time on its way to Jira.
+    Text {
+      id: stepText
+      visible: root.step !== "" && !root.editing
+      anchors.right: queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right)
+      anchors.rightMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.min(implicitWidth, Style.space(110))
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: root.step
+      color: Util.alpha(root.fg, 0.5)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    // Time, or a new status, on its way to Jira.
     Text {
       id: queuedMark
-      visible: root.queued && !root.editing && !root.running
+      visible: (root.moving || (root.queued && !root.running)) && !root.editing
       anchors.right: time.visible ? time.left : parent.right
       anchors.rightMargin: time.visible ? Style.space(6) : Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: "󰔟"
+      text: root.moving ? "󰑓" : "󰔟"
       color: Util.alpha(root.fg, 0.55)
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
@@ -191,7 +222,7 @@ Rectangle {
           onClicked: root.view.toggleTimer(root.item.id)
         }
         Ui.PanelActionButton {
-          visible: !root.note && root.item.status === "in_progress"
+          visible: !root.note && !root.fromJira && root.item.status === "in_progress"
           iconText: "󰕌"
           tooltipText: root.strings.t("task.reset")
           foreground: root.fg
@@ -203,6 +234,20 @@ Rectangle {
           tooltipText: root.strings.t("task.group")
           foreground: root.picking ? root.accent : root.fg
           onClicked: root.view.pick(root.item.id)
+        }
+        Ui.PanelActionButton {
+          visible: root.fromJira
+          iconText: "󰁔"
+          tooltipText: root.strings.t("task.status")
+          foreground: root.change !== null ? root.accent : root.fg
+          onClicked: root.view.pick(root.item.id)
+        }
+        Ui.PanelActionButton {
+          visible: root.fromJira
+          iconText: "󰏌"
+          tooltipText: root.strings.t("task.open")
+          foreground: root.fg
+          onClicked: root.view.openTask(root.item.id)
         }
         Ui.PanelActionButton {
           visible: root.note
@@ -249,6 +294,22 @@ Rectangle {
         var id = root.item.id
         view.moveTask(id, view.createGroup(name))
       }
+    }
+  }
+
+  Loader {
+    id: statusPicker
+    active: root.change !== null
+    anchors.top: line.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: Style.space(36)
+    anchors.rightMargin: Style.space(10)
+    sourceComponent: StatusPicker {
+      change: root.change || { options: [], busy: false, problem: "" }
+      strings: root.strings
+      onPicked: function(option) { root.view.changeStatus(root.item.id, option) }
+      onOpenRequested: root.view.openTask(root.item.id)
     }
   }
 }

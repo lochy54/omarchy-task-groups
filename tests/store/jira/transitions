@@ -1,0 +1,2 @@
+200
+{"transitions":[{"id":"21","name":"Avvia","to":{"name":"In corso","statusCategory":{"key":"indeterminate"}}},{"id":"31","name":"Rivedi","to":{"name":"In revisione","statusCategory":{"key":"indeterminate"}}},{"id":"41","name":"Chiudi","to":{"name":"Completata","statusCategory":{"key":"done"}}}]}

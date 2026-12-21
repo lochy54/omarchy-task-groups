@@ -16,9 +16,11 @@ Item {
   required property var strings
   property bool shown: false
   property alias input: input
+  // Saves widget settings: function(changes) -> bool. See JiraView.
+  property var saveSettings: null
   signal closeRequested()
 
-  property string chosen: "all"      // "all" | "none" | "notes" | "guide" | a group's id
+  property string chosen: "all"      // "all" | "none" | "notes" | "guide" | "jira" | a group's id
   property string editingId: ""
   property string pickingId: ""
   property string cursorId: ""       // the row the keyboard is on
@@ -26,7 +28,8 @@ Item {
   property string dropView: ""
   property bool namingGroup: false
   property bool renaming: false
-  property string status: "todo"     // the open tab: "todo" | "in_progress" | "done"
+  property bool commenting: false    // typing what the running session is about
+  property string status: "todo"     // the tab asked for, by id: see Model.tabs
   property var undoBefore: null
   property var undoAfter: null
   property int undoTasks: -1         // tasks deleted along with a group
@@ -35,12 +38,16 @@ Item {
   readonly property var tasksData: store ? store.data_ : Model.empty()
   readonly property var group: Model.find(tasksData.groups, chosen)
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: ["all", "none", "notes", "guide"].indexOf(chosen) >= 0 || group ? chosen : "all"
+  readonly property string page: ["all", "none", "notes", "guide", "jira"].indexOf(chosen) >= 0 || group ? chosen : "all"
   readonly property bool notes: page === "notes"
-  readonly property bool guide: page === "guide"
+  readonly property bool guide: page === "guide" || page === "jira" // a page to read, without tasks
   readonly property int page_: 100 // rows shown at first, and per "show more"
   property int limit: page_
-  readonly property var capped: Model.capSections(notes || guide ? [] : Model.sections(tasksData, page, status), limit)
+  // The tabs of this page, and the open one: a page without the tab asked for
+  // opens the first of the same kind.
+  readonly property var tabList: Model.tabs(tasksData, page)
+  readonly property var tab: Model.tabFor(tabList, status)
+  readonly property var capped: Model.capSections(notes || guide ? [] : Model.sections(tasksData, page, tab.id, tabList), limit)
   readonly property var sections: capped.sections
   readonly property var shownNotes: notes ? tasksData.notes.slice(0, limit) : []
   readonly property int hidden: notes ? Math.max(0, tasksData.notes.length - limit) : capped.hidden
@@ -52,16 +59,17 @@ Item {
 
   // ---- Jira, run by the shared Store; null with a Store of the widget's own
   readonly property var jira: store && store.jira ? store.jira : null
+  readonly property string jiraState: jira ? jira.state : "off"
   readonly property var queuedKeys: {
     var keys = {}
     ;(tasksData.pendingWorklogs || []).forEach(function(w) { if (w.problem === "") keys[w.issueKey] = true })
     return keys
   }
-  readonly property int refusedCount: (tasksData.pendingWorklogs || []).filter(function(w) { return w.problem === "rejected" }).length
+  readonly property int refusedCount: Jira.unsendable(tasksData).length
   readonly property int waitingCount: (tasksData.pendingWorklogs || []).length - refusedCount
   // What the line at the foot of the sidebar says, and whether it's a problem.
   readonly property var jiraLine: {
-    var s = jira ? jira.state : "off"
+    var s = jiraState
     if (s === "off") return { text: "", bad: false }
     if (s === "setup") return { text: strings.t("jira.setup"), bad: true }
     if (s === "error") return { text: strings.t("jira.error." + jira.problem), bad: true }
@@ -73,7 +81,8 @@ Item {
     return { text: strings.t("jira.connected").arg(tasksData.jiraAccount ? tasksData.jiraAccount.displayName : ""), bad: false }
   }
 
-  // Groups and tasks from Jira follow Jira: they aren't renamed, deleted or moved here.
+  // Groups and tasks from Jira follow Jira: they aren't renamed, deleted or
+  // moved here. Their status changes in Jira first, then here.
   function fromJira(id) {
     var task = Model.find(tasksData.tasks, id)
     return !!(task && task.jira)
@@ -104,11 +113,16 @@ Item {
     cursorId = ""
     namingGroup = false
     renaming = false
+    commenting = false
+    closeChange()
   }
 
   function focusInput() {
     cursorId = ""
-    Qt.callLater(function() { (root.guide ? guideView : input).forceActiveFocus() })
+    Qt.callLater(function() {
+      if (root.page === "jira") jiraView.focusPage()
+      else (root.guide ? guideView : input).forceActiveFocus()
+    })
   }
 
   function refocus() {
@@ -125,8 +139,37 @@ Item {
   }
 
   function goNext(step) {
-    var views = ["all"].concat(tasksData.groups.map(function(g) { return g.id }), ["none", "notes", "guide"])
+    var views = ["all"].concat(tasksData.groups.map(function(g) { return g.id }), ["none", "notes", "guide", "jira"])
     go(views[(views.indexOf(page) + step + views.length) % views.length])
+  }
+
+  // The status being chosen for this task, or why it didn't change.
+  function changeOf(id) {
+    if (jira) return jira.change && jira.change.taskId === id ? jira.change : null
+    return alone === id ? { options: [], busy: false, problem: "unavailable" } : null
+  }
+  property string alone: ""          // the task asked about with no Jira to ask
+
+  function changeStatus(id, want) {
+    if (jira) jira.changeStatus(id, want)
+    else alone = id
+  }
+
+  function closeChange() {
+    alone = ""
+    if (jira) jira.closeChange()
+  }
+
+  function openIssue(key) {
+    var url = Model.issueUrl(tasksData, key)
+    if (!url) return
+    Qt.openUrlExternally(url)
+    closeRequested()
+  }
+
+  function openTask(id) {
+    var task = Model.find(tasksData.tasks, id)
+    if (task) openIssue(Model.worklogTarget(tasksData, task))
   }
 
   // ---- changes
@@ -151,8 +194,8 @@ Item {
   }
 
   function showNext(step) {
-    var i = Model.STATUSES.indexOf(status) + step
-    if (!notes && i >= 0 && i < Model.STATUSES.length) show(Model.STATUSES[i])
+    var i = tabList.indexOf(tab) + step
+    if (!notes && !guide && i >= 0 && i < tabList.length) show(tabList[i].id)
   }
 
   // Acting on the row under the cursor can move it to another tab, so the
@@ -172,20 +215,40 @@ Item {
   }
 
   function toggleTimer(id) {
-    if (status === "todo") leaveRow(id)
+    var task = Model.find(tasksData.tasks, id)
+    if (!task) return
+    if (task.status === "todo" && !task.jira) leaveRow(id)
     now = Date.now()
-    save(Model.toggleTimer(tasksData, id, now))
+    var starting = !task.timer.isRunning && task.status !== "done"
+    if (!save(Model.toggleTimer(tasksData, id, now))) return
+    commenting = false
+    // Work has begun, so Jira should say so too.
+    if (starting && task.jira && task.status === "todo" && jiraState !== "off" && jiraState !== "setup")
+      changeStatus(id, { status: "in_progress" })
   }
 
   function toggleDone(id) {
     var task = Model.find(tasksData.tasks, id)
     if (!task) return
+    if (task.jira) {
+      save(Model.pauseTask(tasksData, id, Date.now()))
+      return changeStatus(id, { status: task.status === "done" ? "todo" : "done" })
+    }
     leaveRow(id)
     save(Model.setStatus(tasksData, id, task.status === "done" ? "todo" : "done", Date.now()))
   }
 
+  // Where a task goes next: a group for one of your own, a status for Jira's.
   function pick(id) {
-    pickingId = pickingId === id || fromJira(id) ? "" : id
+    if (!fromJira(id)) pickingId = pickingId === id ? "" : id
+    else if (changeOf(id)) closeChange()
+    else changeStatus(id, null)
+  }
+
+  function saveComment(text) {
+    if (running) save(Model.setComment(tasksData, running.id, text))
+    commenting = false
+    refocus()
   }
 
   function moveTask(id, groupId) {
@@ -325,7 +388,11 @@ Item {
     if (event.key === Qt.Key_Escape) root.closeRequested()
     else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier)) root.goNext(-1)
     else if (event.key === Qt.Key_Tab) root.goNext(1)
-    else if (event.modifiers & Qt.ControlModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_3 && !root.notes && !root.guide) root.show(Model.STATUSES[event.key - Qt.Key_1])
+    else if (event.modifiers & Qt.ControlModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && !root.notes && !root.guide) {
+      var wanted = root.tabList[event.key - Qt.Key_1]
+      if (wanted) root.show(wanted.id)
+    }
+    else if (event.key === Qt.Key_O && event.modifiers & Qt.ControlModifier && root.group && root.group.jira) root.openIssue(root.group.jira.key)
     else if (event.key === Qt.Key_Z && event.modifiers & Qt.ControlModifier && root.canUndo) root.undo()
     else return
     event.accepted = true
@@ -345,6 +412,7 @@ Item {
       else if (!root.notes && event.key === Qt.Key_Space) root.toggleDone(id)
       else if (!root.notes && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) root.toggleTimer(id)
       else if (!root.notes && event.key === Qt.Key_M) root.pick(id)
+      else if (!root.notes && event.key === Qt.Key_O) root.openTask(id)
       else event.accepted = false
     }
   }
@@ -466,7 +534,15 @@ Item {
         view: "guide"
         width: parent.width
         label: root.strings.t("view.guide")
-        selected: root.guide
+        selected: root.page === view
+        onChosen: root.go(view)
+      }
+
+      SideItem {
+        view: "jira"
+        width: parent.width
+        label: root.strings.t("view.jira")
+        selected: root.page === view
         onChosen: root.go(view)
       }
 
@@ -489,7 +565,7 @@ Item {
         MouseArea {
           anchors.fill: parent
           cursorShape: Qt.PointingHandCursor
-          onClicked: root.go("guide")
+          onClicked: root.go("jira")
         }
       }
     }
@@ -510,14 +586,18 @@ Item {
 
   GuideView {
     id: guideView
-    visible: root.guide
-    anchors.left: divider.right
-    anchors.leftMargin: Style.space(16)
-    anchors.right: parent.right
-    anchors.top: parent.top
-    anchors.bottom: footer.top
+    visible: root.page === "guide"
+    anchors.fill: main
+    strings: root.strings
+  }
+
+  JiraView {
+    id: jiraView
+    visible: root.page === "jira"
+    anchors.fill: main
     store: root.store
     strings: root.strings
+    saveSettings: root.saveSettings
   }
 
   Item {
@@ -541,7 +621,7 @@ Item {
         visible: !root.renaming
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.width) - Style.space(20))
+        width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.visible ? epicKey.width + openEpic.width + Style.space(8) : 0) - Style.space(20))
         textFormat: Text.PlainText
         elide: Text.ElideRight
         text: root.group ? root.group.name : root.strings.t("view." + root.page)
@@ -563,6 +643,18 @@ Item {
         color: Util.alpha(root.fg, 0.5)
         font.family: Style.font.family
         font.pixelSize: Style.font.bodySmall
+      }
+
+      Ui.PanelActionButton {
+        id: openEpic
+        visible: epicKey.visible
+        anchors.left: epicKey.right
+        anchors.leftMargin: Style.space(4)
+        anchors.verticalCenter: parent.verticalCenter
+        iconText: "󰏌"
+        tooltipText: root.strings.t("epic.open")
+        foreground: root.fg
+        onClicked: root.openIssue(epicKey.text)
       }
 
       Row {
@@ -716,7 +808,9 @@ Item {
       }
     }
 
-    Row {
+    // Three equal tabs, or as many as an epic's tasks have statuses in Jira,
+    // on more than one line when they need it.
+    Flow {
       id: tabs
       visible: !root.notes
       anchors.top: inputBox.bottom
@@ -726,25 +820,29 @@ Item {
       spacing: Style.space(4)
 
       Repeater {
-        model: Model.STATUSES
+        model: root.tabList
 
         Rectangle {
           id: tab
-          required property string modelData
-          readonly property bool selected: root.status === modelData
-          width: (tabs.width - tabs.spacing * 2) / 3
+          required property var modelData
+          readonly property bool selected: root.tab.id === modelData.id
+          width: root.tabList.length <= 3 ? (tabs.width - tabs.spacing * 2) / 3
+            : Math.min(tabs.width, tabText.implicitWidth + Style.space(20))
           height: Style.space(30)
           radius: Style.cornerRadius
           color: Util.alpha(selected ? root.pageTint : root.fg, selected ? 0.24 : (tabMouse.containsMouse ? 0.06 : 0))
 
           Text {
+            id: tabText
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, tab.width - Style.space(8))
+            elide: Text.ElideRight
             textFormat: Text.PlainText
             color: tab.selected ? root.pageTint : Util.alpha(root.fg, 0.65)
             font.family: Style.font.family
             font.pixelSize: Style.font.body
             font.bold: tab.selected
-            text: root.strings.t("status." + tab.modelData) + " " + Commons.I18n.formatNumber(Model.tasksIn(root.tasksData, root.page === "notes" ? "all" : root.page, tab.modelData).length, 0)
+            text: (tab.modelData.name || root.strings.t("status." + tab.modelData.status)) + " " + Commons.I18n.formatNumber(Model.tasksIn(root.tasksData, root.page, tab.modelData.id, root.tabList).length, 0)
           }
 
           MouseArea {
@@ -752,7 +850,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.show(tab.modelData)
+            onClicked: root.show(tab.modelData.id)
           }
         }
       }
@@ -835,12 +933,12 @@ Item {
         }
 
         Text {
-          visible: root.notes ? root.tasksData.notes.length === 0 : Model.tasksIn(root.tasksData, root.page, root.status).length === 0
+          visible: root.notes ? root.tasksData.notes.length === 0 : root.sections.every(function(s) { return s.tasks.length === 0 })
           width: parent.width
           padding: Style.space(10)
           wrapMode: Text.Wrap
           textFormat: Text.PlainText
-          text: root.strings.t(root.notes ? "empty.notes" : "empty." + root.status)
+          text: root.strings.t(root.notes ? "empty.notes" : "empty." + root.tab.status)
           color: Util.alpha(root.fg, 0.6)
           font.family: Style.font.family
           font.pixelSize: Style.font.body
@@ -854,6 +952,7 @@ Item {
   Item {
     id: footer
     readonly property bool active: root.canUndo || root.running !== null
+    readonly property bool canComment: !root.canUndo && root.running !== null && Model.worklogTarget(root.tasksData, root.running) !== ""
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom
@@ -866,7 +965,27 @@ Item {
       color: Util.alpha(root.accent, 0.12)
     }
 
+    // What the session is about, for Jira's worklog.
+    Ui.TextField {
+      id: comment
+      visible: root.commenting && footer.canComment
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(10)
+      anchors.right: footerRight.left
+      anchors.rightMargin: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+      maximumLength: Model.MAX_COMMENT
+      foreground: root.fg
+      placeholderText: root.strings.t("comment.placeholder")
+      onAccepted: root.saveComment(text)
+      Keys.onEscapePressed: {
+        root.commenting = false
+        root.refocus()
+      }
+    }
+
     Text {
+      visible: !comment.visible
       anchors.left: parent.left
       anchors.leftMargin: Style.space(10)
       anchors.right: footerRight.left
@@ -905,6 +1024,19 @@ Item {
         font.family: Style.font.family
         font.pixelSize: Style.font.title
         font.bold: true
+      }
+      Ui.PanelActionButton {
+        visible: footer.canComment
+        anchors.verticalCenter: parent.verticalCenter
+        iconText: "󰅺"
+        tooltipText: root.running && root.running.comment ? root.running.comment : root.strings.t("comment.add")
+        foreground: root.running && root.running.comment ? root.accent : root.fg
+        onClicked: {
+          if (root.commenting) return root.saveComment(comment.text)
+          comment.text = root.running.comment || ""
+          root.commenting = true
+          comment.forceActiveFocus()
+        }
       }
       Ui.PanelActionButton {
         visible: !root.canUndo
