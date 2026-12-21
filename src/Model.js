@@ -17,6 +17,7 @@ var JIRA_ID = /^\d{1,20}$/
 var JIRA_SITE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/
 var MAX_STEPS = 30     // Jira statuses kept for an epic's group
 var MAX_COMMENT = 250
+var MAX_HELD = 10      // other accounts' unsent time and comment kept on a task
 
 function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
@@ -81,7 +82,7 @@ function parse(text) {
     var timer = t.timer && typeof t.timer === "object" ? t.timer : {}
     var started = cleanTime(timer.lastStartedAt)
     var status = STATUSES.indexOf(t.status) >= 0 ? t.status : "todo"
-    return withJira(Object.assign({}, t, {
+    return withHeld(withJira(Object.assign({}, t, {
       id: cleanId(t.id),
       title: clean(t.title, MAX_TEXT),
       status: status,
@@ -92,7 +93,7 @@ function parse(text) {
       unloggedSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.unloggedSeconds)) || 0)),
       comment: cleanLine(t.comment, MAX_COMMENT),
       timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
-    }), cleanTaskJira(t.jira))
+    }), cleanTaskJira(t.jira)), t.held)
   })
   data.notes = unique(data.notes, function(n) { return clean(n.text, MAX_TEXT) })
     .map(function(n) { return Object.assign({}, n, { id: cleanId(n.id), text: clean(n.text, MAX_TEXT), createdAt: cleanTime(n.createdAt) }) })
@@ -124,6 +125,19 @@ function withJira(record, jira) {
   if (jira) record.jira = jira
   else delete record.jira
   return record
+}
+
+// What a task holds for other accounts (see Jira.js's switchDrafts), or none.
+function withHeld(task, held) {
+  held = (Array.isArray(held) ? held : []).filter(function(h) { return h && typeof h === "object" }).map(function(h) {
+    return {
+      site: cleanSite(h.site), accountId: cleanAccountId(h.accountId),
+      seconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(h.seconds)) || 0)), comment: cleanLine(h.comment, MAX_COMMENT)
+    }
+  }).filter(function(h) { return h.seconds > 0 || h.comment }).slice(-MAX_HELD)
+  if (held.length > 0) task.held = held
+  else delete task.held
+  return task
 }
 
 function cleanSite(site) { return typeof site === "string" && JIRA_SITE.test(site) ? site : "" }

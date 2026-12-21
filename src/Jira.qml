@@ -8,10 +8,10 @@ import "Jira.js" as Jira
 // makes the status changes asked for in the panel.
 // Only the plugin's service Store runs one.
 //
-// Every request goes through a helper: sh reads the token file (owner-only),
-// hands it and the email to curl through a config on stdin, so neither ever
-// appears in a process's arguments, and caps the reply with curl's own
-// limits and head -c. Only https://<site>.atlassian.net is ever contacted.
+// Every request goes through a helper: sh reads the token file (owner-only)
+// and hands it, the email, the address and the body to curl through a config
+// on stdin, so none of them ever appears in a process's arguments. It caps
+// the reply with curl's own limits and head -c. Only https://<site>.atlassian.net is ever contacted.
 Item {
   id: root
   visible: false
@@ -344,8 +344,8 @@ Item {
   // ---- the request helper
 
   readonly property string helper:
-    "method=$1 url=$2 max=$3 tokenfile=$4\n" +
-    "IFS= read -r email; IFS= read -r body\n" +
+    "method=$1 max=$2 tokenfile=$3\n" +
+    "IFS= read -r email; IFS= read -r url; IFS= read -r body\n" +
     "st=$(stat -L -c '%a %u' -- \"$tokenfile\" 2>/dev/null)\n" +
     "case \"$st\" in \"600 $(id -u)\"|\"400 $(id -u)\") ;; *) printf 'TOKEN %s|%s\\n' \"$st\" \"$(id -u)\" >&2; exit 91 ;; esac\n" +
     "tok=$(head -c 1100 -- \"$tokenfile\" | tr -d ' \\r\\n\\t')\n" +
@@ -355,9 +355,13 @@ Item {
     "set -- -sS --proto =https --max-time 15 --max-filesize \"$max\" -K - -X \"$method\"" +
     " -H 'Accept: application/json' -H 'Content-Type: application/json'" +
     " -w '%{stderr}HTTP %{http_code} %header{retry-after}\\n'\n" +
-    "[ -n \"$body\" ] && set -- \"$@\" --data-raw \"$body\"\n" +
     "set -o pipefail\n" +
-    "printf 'user = \"%s:%s\"\\n' \"$email\" \"$tok\" | curl \"$@\" -- \"$url\" | head -c \"$max\"\n"
+    // printf is part of sh, so its arguments are no process's. In curl's
+    // config, only backslashes and quotes need escaping inside quotes.
+    "{ printf 'user = \"%s:%s\"\\n' \"$email\" \"$tok\"\n" +
+    "printf '%s\\n' \"$url\" | sed 's/[\\\\\"]/\\\\&/g; s/.*/url = \"&\"/'\n" +
+    "[ -z \"$body\" ] || printf '%s\\n' \"$body\" | sed 's/[\\\\\"]/\\\\&/g; s/.*/data-raw = \"&\"/'\n" +
+    "} | curl \"$@\" | head -c \"$max\"\n"
 
   // A read whose settings changed meanwhile is dropped, and the round ends.
   // A write is always followed up: Jira may have taken it.
@@ -374,8 +378,8 @@ Item {
   function request(method, path, body, done) {
     var url = "https://" + run.site + path
     var command = fake !== ""
-      ? ["sh", fake + "/fake.sh", method, url]
-      : ["sh", "-c", helper, "sh", method, url, String(maxBytes + 1), tokenPath]
+      ? ["sh", fake + "/fake.sh", method]
+      : ["sh", "-c", helper, "sh", method, String(maxBytes + 1), tokenPath]
     var proc = requestComponent.createObject(root, { command: command })
     if (!proc) return done({ ok: false, problem: "network" })
     proc.finished.connect(function(exitCode, out, err) {
@@ -383,7 +387,7 @@ Item {
       done(reply(exitCode, out, err))
     })
     proc.running = true
-    proc.write(run.email + "\n" + body + "\n")
+    proc.write(run.email + "\n" + url + "\n" + body + "\n")
   }
 
   function reply(exitCode, out, err) {

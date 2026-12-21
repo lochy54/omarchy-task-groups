@@ -77,7 +77,7 @@ Each time a timer stops (you pause it, mark the task done, or start another), th
 
 To say what you did, press the speech bubble beside the running timer: the comment goes with that session's worklog.
 
-Time goes in whole minutes. Leftover seconds wait for the next session on the same task. Worklogs wait in a queue while Jira can't be reached, and go out when it's back, each one once: after a request with an unknown outcome, Task Groups checks Jira's worklogs before sending it again. A small hourglass shows time still waiting. Each worklog belongs to the site and account it was made on and is never sent to another, even if you change the settings meanwhile.
+Time goes in whole minutes. Leftover seconds wait for the next session on the same task. Worklogs wait in a queue while Jira can't be reached, and go out when it's back, each one once: after a request with an unknown outcome, Task Groups checks Jira's worklogs before sending it again. A small hourglass shows time still waiting. Each worklog belongs to the site and account it was made on and is never sent to another, even if you change the settings meanwhile. The same goes for leftover seconds and a comment not sent yet: they stay on your own task when its epic goes away.
 
 ### When something's wrong
 
@@ -122,7 +122,7 @@ Your tasks are stored in `~/.local/share/omarchy-task-groups/tasks.json`.
 - when you change a status, what Jira allows and then the change: `GET` and `POST /rest/api/3/issue/<key>/transitions`;
 - each timer session, the worklog: `POST /rest/api/3/issue/<key>/worklog`, and `GET` of that issue's worklogs when an earlier try may have gone through.
 
-The token you paste goes straight to `~/.config/omarchy-task-groups/jira-token`, created readable only by you. It is read from there only if the file is yours and no one else can read it. It is handed to `curl` on its standard input, so it never appears in a process list, and it is never written to `shell.json`, `tasks.json` or a log. Each request times out after 15 seconds and reads at most 1 MB. After errors the plugin backs off, up to 10 minutes; after Jira refuses the email or token, it waits until you change one of them.
+The token you paste goes straight to `~/.config/omarchy-task-groups/jira-token`, created readable only by you. It is read from there only if the file is yours and no one else can read it. It is handed to `curl` on its standard input, like everything else in a request (your email, the address, your comments), so none of it appears in a process list. The token is never written to `shell.json`, `tasks.json` or a log. Each request times out after 15 seconds and reads at most 1 MB. After errors the plugin backs off, up to 10 minutes; after Jira refuses the email or token, it waits until you change one of them.
 
 The plugin's service owns the tasks file, and the bar on every monitor shares it. Every save is a read-modify-write under a lock (`tasks.lock`, next to the file), so a writer never replaces a version it hasn't read. The file is read by a helper process, never by blocking the shell. If a save fails (a full disk, a read-only folder), your changes stay in the panel, a message says so, and saving is retried every few seconds.
 
@@ -148,7 +148,7 @@ Omarchy 4.5 or newer. Jira uses `curl`, which Omarchy includes.
 node --test tests/
 ```
 
-In a graphical session, `tests/store/run.sh` runs the real store in Quickshell: three stores saving over one file at once (no edit may be lost), a failed save that is retried, a file past the size limit, edits that pass the limits only once merged, and seven Jira runs against a stand-in for Jira: a sync; a worklog sent; a worklog whose first request timed out (it must reach Jira exactly once); a refused token (Jira must not be asked again until the token file changes); status changes (the worklog goes before the task is closed, and nothing moves until you choose between two statuses); a change of site halfway (nothing made for one site may reach the other); and a token pasted in the panel (its file must be readable by you alone).
+In a graphical session, `tests/store/run.sh` runs the real store in Quickshell: three stores saving over one file at once (no edit may be lost), a failed save that is retried, a file past the size limit, edits that pass the limits only once merged, and eight Jira runs against a stand-in for Jira: a sync; a worklog sent; a worklog whose first request timed out (it must reach Jira exactly once); a refused token (Jira must not be asked again until the token file changes); status changes (the worklog goes before the task is closed, and nothing moves until you choose between two statuses); a change of site halfway (nothing made for one site may reach the other); a token pasted in the panel (its file must be readable by you alone); and a slow start (Jira is read as soon as the tasks are).
 
 ## License
 

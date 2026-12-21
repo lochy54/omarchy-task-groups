@@ -97,18 +97,36 @@ function sameSource(known, account) {
 }
 
 // Drops these groups and the Jira tasks in them. Tasks added there by hand are
-// the user's own, so they stay, outside any group. Timers stop first, while
-// their time still has an issue to go to.
+// the user's own, so they stay, outside any group, with the seconds and the
+// comment that couldn't be queued. Timers stop first, while their time still
+// has an issue to go to.
 function dropGroups(d, gone, nowMs) {
   d.tasks.forEach(function(t) { if (gone[t.groupId] && t.timer.isRunning) Model.stop(d, t, nowMs) })
   d.tasks = d.tasks.filter(function(t) { return !(gone[t.groupId] && t.jira) })
   d.tasks.forEach(function(t) {
-    if (!gone[t.groupId]) return
-    t.groupId = ""
-    t.unloggedSeconds = 0
-    t.comment = ""
+    if (gone[t.groupId]) t.groupId = ""
   })
   d.groups = d.groups.filter(function(g) { return !gone[g.id] })
+}
+
+// Seconds and comments not queued yet belong to the site and account they were
+// made for. When that changes, they are put aside in the task's `held`, and
+// come back when it's that account's turn again. from and to may be null.
+function switchDrafts(d, from, to) {
+  function is(account) {
+    return function(h) { return !!account && h.site === account.site && h.accountId === account.accountId }
+  }
+  d.tasks.forEach(function(t) {
+    var held = t.held || []
+    if (t.unloggedSeconds > 0 || t.comment)
+      held = held.concat([{ site: from ? from.site : "", accountId: from ? from.accountId : "", seconds: t.unloggedSeconds, comment: t.comment }])
+    var back = held.filter(is(to))[0]
+    held = held.filter(function(h) { return h !== back })
+    t.unloggedSeconds = back ? back.seconds : 0
+    t.comment = back ? back.comment : ""
+    if (held.length > 0) t.held = held.slice(-Model.MAX_HELD)
+    else delete t.held
+  })
 }
 
 // After disconnecting: everything from Jira goes. Tasks added by hand stay,
@@ -119,6 +137,7 @@ function forget(data, nowMs) {
   d.groups.forEach(function(g) { if (g.jira) all[g.id] = true })
   dropGroups(d, all, nowMs)
   d.tasks = d.tasks.filter(function(t) { return !t.jira })
+  switchDrafts(d, d.jiraAccount, null)
   d.jiraAccount = null
   d.jiraHidden = 0
   return d
@@ -140,6 +159,7 @@ function sync(data, epics, tasks, account, nowMs, options) {
     d.groups.forEach(function(g) { if (g.jira) old[g.id] = true })
     dropGroups(d, old, nowMs)
     d.tasks = d.tasks.filter(function(t) { return !t.jira })
+    switchDrafts(d, d.jiraAccount, account)
   }
   d.jiraAccount = { accountId: account.accountId, displayName: Model.clean(account.displayName, 100), site: account.site }
 
