@@ -24,6 +24,8 @@
 //               a task
 //   jira-now    whole minutes are in Jira as soon as the timer stops; less than one
 //               waits for the next session
+//   jira-tree   a subtask in somebody else's task shows under it; one added here is
+//               made in its task, with its own time
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -416,6 +418,37 @@ ShellRoot {
       var left = Model.find(a.data_.tasks, "jira-11").unloggedSeconds
       shell.finish(counts === "1 1 2" && minutes && left === 10 && a.data_.pendingWorklogs.length === 0,
         ["posts after each stop=" + counts + " minutes=" + minutes + " left=" + left + " queue=" + a.data_.pendingWorklogs.length])
+    }
+  }
+
+  // ---- jira-tree
+  property int treeStep: 0
+  Timer {
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-tree" && a.ready
+    onTriggered: {
+      shell.treeStep++
+      if (shell.treeStep === 1) {
+        a.applySettings(shell.jiraSettings)
+      } else if (shell.treeStep === 2) {
+        shell.seen.tree = Model.tree(a.data_, "").map(function(r) { return r.name }).join(">")
+        shell.seen.shown = Model.inView(a.data_, "all").map(function(t) { return t.title }).sort().join()
+        var d = Model.forJira(Model.addTask(a.data_, "Menu", "jira-11", "m1", Date.now()), "m1")
+        d = Model.toggleTimer(d, "m1", shell.sessionStart)
+        a.apply(Model.toggleTimer(d, "m1", shell.sessionStart + 120000))
+      } else if (shell.treeStep === 4) {
+        stop()
+        var task = Model.find(Model.parse(shell.fileText()).tasks, "m1")
+        var asked = shell.fakeRequests("POST bulk"), creates = shell.fakeRequests("POST create"), posts = shell.fakeRequests("POST post")
+        var good = asked.length === 1 && asked[0].indexOf('"issueIdsOrKeys":["21"]') > 0
+          && shell.seen.tree === "Website>Shop>Cart>" && shell.seen.shown === "Header,Icon"
+          && creates.length === 1 && creates[0].indexOf('"parent":{"key":"PRJ-11"}') > 0 && creates[0].indexOf('"issuetype":{"id":"10003"}') > 0
+          && posts.length === 1 && posts[0].indexOf("/issue/PRJ-70/worklog") > 0
+          && task.parentId === "jira-11" && !!task.jira && task.jira.key === "PRJ-70"
+        shell.finish(good, ["tree=" + shell.seen.tree + " shown=" + shell.seen.shown + " asked=" + asked.length + " creates=" + creates.length
+          + " worklogs=" + posts.length + " task=" + JSON.stringify(task.jira || task.create) + " in " + task.parentId])
+      }
     }
   }
 

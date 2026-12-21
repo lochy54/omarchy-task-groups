@@ -11,19 +11,20 @@ Column {
 
   required property var task
   required property var group        // the epic's group it's in
+  required property var place        // see Create.placeOf()
   required property var creator      // JiraCreate.qml, or null
   required property var strings
   signal retried(var values)
   signal keptHere()
 
   readonly property bool asks: task.create.problem === "fields"
-  readonly property string project: group && group.jira ? Jira.project(group.jira.key) : ""
-  readonly property var meta: creator ? creator.metas[project + "/task"] || null : null
+  readonly property string project: place.parent ? Jira.project(place.parent) : ""
+  readonly property var meta: creator ? creator.metas[project + "/" + place.kind] || null : null
   readonly property var fields: asks && meta ? meta.fields.filter(function(f) { return f.required }) : []
   property var values: Object.assign({}, group && group.jira ? group.jira.fill : null)
   property var wrong: []
 
-  Component.onCompleted: if (asks && creator && project) creator.needTaskMeta(project)
+  Component.onCompleted: if (asks && creator && project) creator.needTaskMeta(project, place.kind)
 
   function retry() {
     wrong = Create.wrong(fields, values)

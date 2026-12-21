@@ -21,7 +21,7 @@ Item {
   property var saveSettings: null
   signal closeRequested()
 
-  property string chosen: "all"      // "all" | "none" | "notes" | "guide" | "jira" | a group's id
+  property string chosen: "all"      // "all" | "none" | "notes" | "guide" | "jira" | a group's id, or a task's for its subtasks
   property string editingId: ""
   property string pickingId: ""
   property string cursorId: ""       // the row the keyboard is on
@@ -42,8 +42,18 @@ Item {
 
   readonly property var tasksData: store ? store.data_ : Model.empty()
   readonly property var group: Model.find(tasksData.groups, chosen)
+  // The task whose subtasks are shown, and the group shown or that it's in.
+  readonly property var branch: {
+    var task = group ? null : Model.find(tasksData.tasks, chosen)
+    return task && !task.parentId ? task : null
+  }
+  readonly property var home: branch ? Model.find(tasksData.groups, branch.groupId) : group
+  // The Jira issue this page is about, or "".
+  readonly property string pageKey: branch ? (branch.jira ? branch.jira.key : "") : group && group.jira ? group.jira.key : ""
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: ["all", "none", "notes", "guide", "jira", "new"].indexOf(chosen) >= 0 || group ? chosen : "all"
+  readonly property string page: ["all", "none", "notes", "guide", "jira", "new"].indexOf(chosen) >= 0 || group || branch ? chosen : "all"
+  readonly property var tree: Model.tree(tasksData, branch ? chosen : "")
+  readonly property bool foldable: tree.some(function(r) { return r.holds })
   readonly property bool notes: page === "notes"
   readonly property bool guide: page === "guide" || page === "jira" || page === "new" // without tasks
   readonly property int page_: 100 // rows shown at first, and per "show more"
@@ -105,7 +115,7 @@ Item {
     return Qt.hsla(hue, Util.clamp(accent.hslSaturation, 0.4, 0.65), Util.clamp(accent.hslLightness, 0.45, 0.72), 1)
   }
 
-  readonly property color pageTint: group ? tint(page) : accent
+  readonly property color pageTint: home ? tint(home.id) : accent
 
   function begin() {
     now = Date.now()
@@ -145,7 +155,7 @@ Item {
   }
 
   function goNext(step) {
-    var views = ["all"].concat(tasksData.groups.map(function(g) { return g.id }), ["none", "notes", "guide", "jira"])
+    var views = ["all"].concat(tree.map(function(r) { return r.id }), ["notes", "guide", "jira"])
     go(views[(views.indexOf(page) + step + views.length) % views.length])
   }
 
@@ -188,10 +198,11 @@ Item {
     if (notes) return save(Model.addNote(tasksData, text, Model.newId(), Date.now()))
     status = "todo"
     var id = Model.newId()
-    return saveForJira(Model.addTask(tasksData, text, group ? page : "", id, Date.now()), id)
+    return saveForJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id)
   }
 
-  // A task put in an epic's group is made in Jira too.
+  // A task put in an epic's group, or in a task that's in Jira, is made there
+  // too.
   function saveForJira(next, id) { return save(Model.forJira(next, id)) }
 
   function retryCreate(id, values) { save(Create.retry(tasksData, id, values)) }
@@ -265,10 +276,16 @@ Item {
     refocus()
   }
 
-  function moveTask(id, groupId) {
+  // Where a task of your own can go: a group, or a task that holds others.
+  function placesFor(id) {
+    return Model.tree(tasksData, "").filter(function(r) { return r.id !== "none" && Model.accepts(tasksData, r.id, id) })
+  }
+
+  // place: a group's id, a task's, or "" for no group.
+  function moveTask(id, place) {
     pickingId = ""
     if (fromJira(id)) return refocus()
-    saveForJira(Model.setGroup(tasksData, id, groupId, Date.now()), id)
+    saveForJira(Model.setGroup(tasksData, id, place, Date.now()), id)
     refocus()
   }
 
@@ -293,6 +310,16 @@ Item {
     if (!note && fromJira(id)) return
     leaveRow(id)
     removeWithUndo(note ? Model.removeNote(tasksData, id) : Model.removeTask(tasksData, id))
+  }
+
+  function openSubtasks(id) {
+    var task = Model.find(tasksData.tasks, id)
+    if (task) go(task.parentId || id)
+  }
+
+  function setFolded(id, folded) {
+    if (folded && branch && branch.groupId === id) go(id)
+    save(Model.setFolded(tasksData, id, folded))
   }
 
   function removeGroup() {
@@ -367,7 +394,7 @@ Item {
     dropView = ""
     for (var i = 0; i < side.children.length; i++) {
       var child = side.children[i]
-      if (child.view === undefined || !child.visible || child.view === "all" || child.view === "notes") continue
+      if (child.view === undefined || !child.visible || child.view === "all" || !Model.accepts(tasksData, child.view, dragId)) continue
       var p = side.mapFromItem(root, point.x, point.y)
       if (p.x >= 0 && p.x <= side.width && p.y >= child.y && p.y < child.y + child.height) dropView = child.view
     }
@@ -406,7 +433,7 @@ Item {
       var wanted = root.tabList[event.key - Qt.Key_1]
       if (wanted) root.show(wanted.id)
     }
-    else if (event.key === Qt.Key_O && event.modifiers & Qt.ControlModifier && root.group && root.group.jira) root.openIssue(root.group.jira.key)
+    else if (event.key === Qt.Key_O && event.modifiers & Qt.ControlModifier && root.pageKey) root.openIssue(root.pageKey)
     else if (event.key === Qt.Key_Z && event.modifiers & Qt.ControlModifier && root.canUndo) root.undo()
     else return
     event.accepted = true
@@ -427,6 +454,7 @@ Item {
       else if (!root.notes && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) root.toggleTimer(id)
       else if (!root.notes && event.key === Qt.Key_M) root.pick(id)
       else if (!root.notes && event.key === Qt.Key_O) root.openTask(id)
+      else if (!root.notes && event.key === Qt.Key_S) root.openSubtasks(id)
       else event.accepted = false
     }
   }
@@ -464,31 +492,25 @@ Item {
         Item { width: 1; height: Style.space(8) }
 
         Repeater {
-          model: root.tasksData.groups
+          model: root.tree
 
           SideItem {
             required property var modelData
             view: modelData.id
             width: side.width
-            label: modelData.name
-            badge: modelData.jira ? modelData.jira.key : ""
-            swatch: root.tint(modelData.id)
+            label: modelData.name || root.strings.t("view.none")
+            depth: modelData.depth
+            gutter: root.foldable ? Style.space(12) : 0
+            foldable: modelData.holds
+            folded: modelData.folded
+            badge: modelData.jira && modelData.depth === 0 ? modelData.id : ""
+            swatch: modelData.group ? root.tint(modelData.group) : "transparent"
             amount: Model.tally(root.tasksData, view).open
             selected: root.page === view
             dropTarget: root.dropView === view
             onChosen: root.go(view)
+            onFoldToggled: root.setFolded(view, !folded)
           }
-        }
-
-        SideItem {
-          view: "none"
-          visible: root.tasksData.groups.length > 0
-          width: side.width
-          label: root.strings.t("view.none")
-          amount: Model.tally(root.tasksData, "none").open
-          selected: root.page === view
-          dropTarget: root.dropView === view
-          onChosen: root.go(view)
         }
 
         Ui.Button {
@@ -651,22 +673,22 @@ Item {
         width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.visible ? epicKey.width + openEpic.width + Style.space(8) : 0) - Style.space(20))
         textFormat: Text.PlainText
         elide: Text.ElideRight
-        text: root.group ? root.group.name : root.strings.t("view." + root.page)
+        text: root.group ? root.group.name : root.branch ? Model.cleanLine(root.branch.title, 200) : root.strings.t("view." + root.page)
         color: root.pageTint
         font.family: Style.font.family
         font.pixelSize: Style.font.title
         font.bold: true
       }
 
-      // A Jira epic's key, where a group of your own has its actions.
+      // The key of the epic or the task, where a group of your own has its actions.
       Text {
         id: epicKey
-        visible: root.group !== null && !!root.group.jira
+        visible: root.pageKey !== ""
         anchors.left: heading.right
         anchors.leftMargin: Style.space(10)
         anchors.baseline: heading.baseline
         textFormat: Text.PlainText
-        text: visible ? root.group.jira.key : ""
+        text: root.pageKey
         color: Util.alpha(root.fg, 0.5)
         font.family: Style.font.family
         font.pixelSize: Style.font.bodySmall
@@ -679,7 +701,7 @@ Item {
         anchors.leftMargin: Style.space(4)
         anchors.verticalCenter: parent.verticalCenter
         iconText: "󰏌"
-        tooltipText: root.strings.t("epic.open")
+        tooltipText: root.strings.t(root.branch ? "task.open" : "epic.open")
         foreground: root.fg
         onClicked: root.openIssue(epicKey.text)
       }
@@ -829,6 +851,7 @@ Item {
         textFormat: Text.PlainText
         elide: Text.ElideRight
         text: root.notes ? root.strings.t("input.note")
+          : root.branch ? root.strings.t(root.branch.jira || root.branch.create ? "input.subJira" : "input.sub").arg(Model.cleanLine(root.branch.title, 100))
           : (root.group ? root.strings.t(root.group.jira ? "input.epic" : "input.in").arg(root.group.name) : root.strings.t("input.task"))
         color: Util.alpha(root.fg, 0.5)
         font: input.font

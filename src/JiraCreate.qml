@@ -15,7 +15,7 @@ Item {
 
   property var projects: []          // { value, label }, for menus
   property var people: ({})          // the same, by project
-  property var metas: ({})           // Create.meta() by "<project>/epic" or "/task"
+  property var metas: ({})           // Create.meta() by "<project>/epic", "/task" or "/subtask"
   property int waiting: 0            // reads for the form still to come
   property bool creating: false
   property string problem: ""        // a key under create.error
@@ -97,7 +97,7 @@ Item {
   function loadProject(project) {
     problem = ""
     detail = ""
-    if (!metas[project + "/epic"]) load(function(done) { askMeta(project, true, function(meta, reply) { done(meta ? null : reply) }) })
+    if (!metas[project + "/epic"]) load(function(done) { askMeta(project, "epic", function(meta, reply) { done(meta ? null : reply) }) })
     if (!people[project]) load(function(done) {
       // Without the list, an epic can still be the user's own.
       function page(at, found) {
@@ -114,18 +114,18 @@ Item {
   }
 
   // For a task Jira wants more about, asked again after a restart.
-  function needTaskMeta(project) {
-    if (!metas[project + "/task"]) load(function(done) { askMeta(project, false, function(meta, reply) { done(meta ? null : reply) }) })
+  function needTaskMeta(project, kind) {
+    if (!metas[project + "/" + kind]) load(function(done) { askMeta(project, kind, function(meta, reply) { done(meta ? null : reply) }) })
   }
 
-  // Calls done(meta) or done(null, reply).
-  function askMeta(project, epic, done) {
-    var key = project + (epic ? "/epic" : "/task")
+  // kind: "epic", "task" or "subtask". Calls done(meta) or done(null, reply).
+  function askMeta(project, kind, done) {
+    var key = project + "/" + kind
     if (metas[key]) return done(metas[key], null)
     var path = "/rest/api/3/issue/createmeta/" + project + "/issuetypes"
     jira.read("GET", path + "?maxResults=100", "", function(reply) {
       if (!reply.ok) return done(null, reply)
-      var type = Create.issueType(reply.json.issueTypes || reply.json.values, epic)
+      var type = Create.issueType(reply.json.issueTypes || reply.json.values, kind)
       if (type === "") return done(null, { problem: "type" })
       jira.read("GET", path + "/" + type + "?maxResults=200", "", function(reply) {
         if (!reply.ok) return done(null, reply)
@@ -186,7 +186,7 @@ Item {
       backOff(reply)
     }
     jira.ask(function(next) {
-      askMeta(form.project, true, function(meta, reply) {
+      askMeta(form.project, "epic", function(meta, reply) {
         if (!meta) {
           fail(reply)
           return next()
@@ -217,17 +217,18 @@ Item {
       var task = jira.stale() || count >= 10 ? null : Create.nextToCreate(store.data_, Date.now(), jira.account)
       if (!task) return done()
       var group = Model.find(store.data_.groups, task.groupId)
-      var project = Jira.project(group.jira.key)
+      var place = Create.placeOf(store.data_, task)
+      var project = Jira.project(place.parent)
       function refuse(why, detail) {
         store.apply(Create.refused(store.data_, task.id, why, detail))
         next(count + 1)
       }
       function failed(reply) {
         var why = trouble(reply)
-        if (why === "rejected" || why === "type") return refuse("rejected", Create.reason(reply.json))
+        if (why === "rejected" || why === "type") return refuse(why, Create.reason(reply.json))
         stop(reply)
       }
-      askMeta(project, false, function(meta, reply) {
+      askMeta(project, place.kind, function(meta, reply) {
         if (!meta) return failed(reply)
         var values = group.jira.fill || {}
         var missing = Create.wrong(meta.fields, values).filter(function(id) { return Model.find(meta.fields, id).required })
@@ -235,7 +236,7 @@ Item {
         if (missing.length > 0) return refuse("fields", "")
         var look = task.create.attempts > 0
         if (!store.apply(Create.claimed(store.data_, task.id, Date.now()))) return done()
-        make(meta, { id: task.id, project: project, summary: task.title, parent: group.jira.key, assignee: jira.account.accountId, values: values }, look, function(issue, reply) {
+        make(meta, { id: task.id, project: project, summary: task.title, parent: place.parent, assignee: jira.account.accountId, values: values }, look, function(issue, reply) {
           if (!issue) return failed(reply)
           store.apply(Create.made(store.data_, task.id, issue, jira.account || { site: jira.run.site, accountId: task.create.accountId }, Date.now()))
           settle(task.id, issue, function() { next(count + 1) })

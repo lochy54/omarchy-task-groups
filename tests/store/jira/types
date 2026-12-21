@@ -1,2 +1,2 @@
 200
-{"issueTypes": [{"id": "10000", "name": "Epic", "subtask": false, "hierarchyLevel": 1}, {"id": "10001", "name": "Task", "untranslatedName": "Task", "subtask": false, "hierarchyLevel": 0}]}
+{"issueTypes": [{"id": "10000", "name": "Epic", "subtask": false, "hierarchyLevel": 1}, {"id": "10001", "name": "Task", "untranslatedName": "Task", "subtask": false, "hierarchyLevel": 0}, {"id": "10003", "name": "Sub-task", "subtask": true, "hierarchyLevel": -1}]}

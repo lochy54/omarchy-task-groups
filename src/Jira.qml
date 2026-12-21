@@ -153,18 +153,38 @@ Item {
   function searchAll() {
     search(Jira.EPIC_JQL, function(epics, allEpics) {
       search(Jira.TASK_JQL, function(tasks, allTasks) {
-        askSteps(Jira.projects(tasks), function() {
-          var now = Date.now()
-          var next = Jira.sync(store.data_, epics, Jira.withRecent(tasks, recent, now), account, now,
-            { complete: allEpics && allTasks, steps: steps })
-          if (!Model.same(next, store.data_)) store.apply(next)
-          lastSync = now
-          problem = ""
-          failures = 0
-          wrapUp()
+        askParents(Jira.missingParents(tasks), function(parents, allParents) {
+          askSteps(Jira.projects(tasks), function() {
+            var now = Date.now()
+            var next = Jira.sync(store.data_, epics, Jira.withRecent(tasks, recent, now), account, now,
+              { complete: allEpics && allTasks && allParents, steps: steps, parents: parents })
+            if (!Model.same(next, store.data_)) store.apply(next)
+            lastSync = now
+            problem = ""
+            failures = 0
+            wrapUp()
+          })
         })
       })
     })
+  }
+
+  // Somebody else's tasks, by id, that subtasks of the user's are in. Jira
+  // leaves out the ones the user may not see. Calls done(issues, complete).
+  function askParents(ids, done) {
+    var found = []
+    function next(at) {
+      if (at >= ids.length) return done(found, true)
+      if (at >= 1000) return done(found, false)
+      var body = { issueIdsOrKeys: ids.slice(at, at + 100), fields: Jira.FIELDS, properties: [Create.PROPERTY] }
+      read("POST", "/rest/api/3/issue/bulkfetch", JSON.stringify(body), function(reply) {
+        if (reply.problem === "rejected") return done(found, false)
+        if (!reply.ok || !Array.isArray(reply.json.issues)) return failed(reply.ok ? { problem: "reply" } : reply)
+        found = found.concat(reply.json.issues)
+        next(at + 100)
+      })
+    }
+    next(0)
   }
 
   // What waits to go to Jira. New tasks go first: time may wait for them.

@@ -2,12 +2,14 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "Model.js" as Model
 
-// Choose a group from chips, or type the name of a new one.
+// Choose a group from chips, or a task that holds others, or type the name of
+// a new group.
 Column {
   id: root
 
-  required property var groups
+  required property var places       // rows of Model.tree()
   required property var strings
   property string current: ""
   signal picked(string groupId)
@@ -20,11 +22,11 @@ Column {
     spacing: Style.space(4)
 
     Repeater {
-      model: [{ id: "", name: root.strings.t("view.none") }].concat(root.groups)
+      model: [{ id: "", name: root.strings.t("view.none"), depth: 0 }].concat(root.places)
 
       Ui.Button {
         required property var modelData
-        text: modelData.name
+        text: modelData.depth > 0 ? "󰘍 " + Model.clean(modelData.name, 40) : modelData.name
         selected: modelData.id === root.current
         bordered: true
         foreground: Commons.Color.popups.text

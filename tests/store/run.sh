@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
@@ -27,6 +27,13 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
       printf '%s\n' 200 '{"issues":[{"id":"70","key":"PRJ-70","fields":{},"properties":{"task-groups":{"id":"m1"}}}],"isLast":true}' > "$fake/made"
     fi
     [ "$scenario" = jira-epic ] && printf '%s\n' 201 '{"id":"71","key":"PRJ-71"}' > "$fake/create.2"
+    # A subtask of the user's, in somebody else's task and epic.
+    if [ "$scenario" = jira-tree ]; then
+      theirs='"assignee":{"accountId":"acc-9"},"status":{"name":"Da fare","statusCategory":{"key":"new"}}'
+      sed 's/{"issues":\[/{"issues":[{"id":"22","key":"PRJ-22","fields":{"summary":"Icon","status":{"name":"Da fare","statusCategory":{"key":"new"}},"issuetype":{"id":"10003","subtask":true,"hierarchyLevel":-1},"parent":{"id":"21","key":"PRJ-21","fields":{"summary":"Cart","issuetype":{"id":"10001","hierarchyLevel":0}}}}},/' \
+        "$here/jira/tasks" > "$fake/tasks"
+      printf '%s\n' 200 '{"issues":[{"id":"21","key":"PRJ-21","fields":{"summary":"Cart",'"$theirs"',"issuetype":{"id":"10001","hierarchyLevel":0},"parent":{"id":"2","key":"PRJ-2","fields":{"summary":"Shop","status":{"statusCategory":{"key":"new"}},"issuetype":{"hierarchyLevel":1}}}}}]}' > "$fake/bulk"
+    fi
     [ "$scenario" = jira-setup ] && rm -r "$work/confighome/omarchy-task-groups"
     [ "$scenario" = jira-auth ] && printf '%s\n' 401 '{}' > "$fake/myself" ;;
   esac

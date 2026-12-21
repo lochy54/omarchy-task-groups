@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "Model.js" as Model
+import "Create.js" as Create
 
 // One task or note. Its actions appear over the right edge on hover, or when
 // the keyboard cursor is on it.
@@ -33,6 +34,13 @@ Rectangle {
   readonly property string step: fromJira && view.page === "all" ? item.jira.step : ""
   // Being made in Jira, or why it wasn't.
   readonly property var create: !note && item.create ? item.create : null
+  // The task a subtask is in: this row is set in under it when it's right above,
+  // and names it anywhere else but on its own page.
+  readonly property var parentTask: note ? null : Model.parentOf(view.tasksData, item)
+  readonly property bool nested: parentTask !== null && Model.under(view.tasksData, view.page, view.tabList, item)
+  readonly property bool named: parentTask !== null && !nested && view.page !== parentTask.id && !editing
+  readonly property real inset: nested ? Style.space(24) : 0
+  readonly property var held: note || parentTask ? null : Model.tally(view.tasksData, item.id)
   readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || change !== null)
 
   implicitHeight: line.height + (picker.active ? picker.height + Style.space(10) : 0)
@@ -62,8 +70,10 @@ Rectangle {
 
   Item {
     id: line
-    width: parent.width
-    height: Math.max(Style.space(34), (root.editing ? editor.implicitHeight : title.implicitHeight) + Style.space(14))
+    anchors.left: parent.left
+    anchors.leftMargin: root.inset
+    anchors.right: parent.right
+    height: Math.max(Style.space(34), (root.editing ? editor.implicitHeight : title.implicitHeight) + Style.space(14)) + (root.named ? parentName.height : 0)
 
     Check {
       id: check
@@ -108,9 +118,10 @@ Rectangle {
       visible: !root.editing
       anchors.left: key.visible ? key.right : parent.left
       anchors.leftMargin: key.visible ? 0 : (root.note ? Style.space(10) : Style.space(36))
-      anchors.right: stepText.visible ? stepText.left : (queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right))
+      anchors.right: heldMark.visible ? heldMark.left : stepText.visible ? stepText.left : (queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right))
       anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
+      anchors.verticalCenterOffset: root.named ? -parentName.height / 2 : 0
       textFormat: Text.PlainText
       wrapMode: Text.Wrap
       text: root.content
@@ -118,6 +129,51 @@ Rectangle {
       font.family: Style.font.family
       font.pixelSize: Style.font.body
       font.strikeout: root.done
+    }
+
+    Text {
+      id: parentName
+      visible: root.named
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(36)
+      anchors.right: title.right
+      anchors.top: title.bottom
+      height: Style.space(16)
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      maximumLineCount: 1
+      text: root.named ? "󰘍 " + Model.cleanLine(root.parentTask.title, 100) : ""
+      color: Util.alpha(root.fg, 0.5)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+
+      MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.view.go(root.item.parentId)
+      }
+    }
+
+    // How many of its subtasks are done.
+    Text {
+      id: heldMark
+      visible: root.held !== null && root.held.total > 0 && !root.editing
+      anchors.right: stepText.visible ? stepText.left : (queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right))
+      anchors.rightMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: root.held ? "󰙅 " + Commons.I18n.formatNumber(root.held.done, 0) + "/" + Commons.I18n.formatNumber(root.held.total, 0) : ""
+      color: heldMouse.containsMouse ? root.tint : Util.alpha(root.fg, 0.55)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+
+      MouseArea {
+        id: heldMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.view.go(root.item.id)
+      }
     }
 
     Text {
@@ -232,6 +288,13 @@ Rectangle {
           onClicked: root.view.resetTask(root.item.id)
         }
         Ui.PanelActionButton {
+          visible: root.held !== null
+          iconText: "󰙅"
+          tooltipText: root.strings.t("task.subtasks")
+          foreground: root.fg
+          onClicked: root.view.go(root.item.id)
+        }
+        Ui.PanelActionButton {
           visible: !root.note && !root.fromJira
           iconText: "󰉋"
           tooltipText: root.strings.t("task.group")
@@ -284,12 +347,12 @@ Rectangle {
     anchors.top: line.bottom
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.leftMargin: Style.space(36)
+    anchors.leftMargin: Style.space(36) + root.inset
     anchors.rightMargin: Style.space(10)
     sourceComponent: GroupPicker {
-      groups: root.view.tasksData.groups
+      places: root.view.placesFor(root.item.id)
       strings: root.strings
-      current: root.item.groupId
+      current: root.item.parentId || root.item.groupId
       onPicked: function(groupId) { root.view.moveTask(root.item.id, groupId) }
       onCreated: function(name) {
         // Creating the group rebuilds the list, and this row with it.
@@ -306,7 +369,7 @@ Rectangle {
     anchors.top: line.bottom
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.leftMargin: Style.space(36)
+    anchors.leftMargin: Style.space(36) + root.inset
     anchors.rightMargin: Style.space(10)
     sourceComponent: StatusPicker {
       change: root.change || { options: [], busy: false, problem: "" }
@@ -322,11 +385,12 @@ Rectangle {
     anchors.top: picker.active ? picker.bottom : line.bottom
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.leftMargin: Style.space(36)
+    anchors.leftMargin: Style.space(36) + root.inset
     anchors.rightMargin: Style.space(10)
     sourceComponent: CreateTrouble {
       task: root.item
       group: Model.find(root.view.tasksData.groups, root.item.groupId)
+      place: Create.placeOf(root.view.tasksData, root.item)
       creator: root.view.jira ? root.view.jira.creator : null
       strings: root.strings
       onRetried: function(values) { root.view.retryCreate(root.item.id, values) }

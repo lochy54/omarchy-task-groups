@@ -20,6 +20,7 @@ Page {
       ["Space", "keys.done"],
       ["Enter", "keys.timer"],
       ["M", "keys.group"],
+      ["S", "keys.subtasks"],
       ["O", "keys.open"],
       ["Ctrl+O", "keys.openEpic"],
       ["E", "keys.edit"],

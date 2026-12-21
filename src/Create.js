@@ -75,8 +75,8 @@ function findMade(issues, id) {
 
 // What a task is made as, and the key of what it goes in.
 function placeOf(data, task) {
-  var parent = Model.parentOf(data, task)
-  return { kind: parent ? "subtask" : "task", parent: (parent || Model.find(data.groups, task.groupId)).jira.key }
+  var parent = Model.parentOf(data, task), into = parent || Model.find(data.groups, task.groupId)
+  return { kind: parent ? "subtask" : "task", parent: into && into.jira ? into.jira.key : "" }
 }
 
 // The task is now this issue; its time so far goes on it, and so does that of
