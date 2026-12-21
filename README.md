@@ -77,7 +77,7 @@ Each time a timer stops (you pause it, mark the task done, or start another), th
 
 To say what you did, press the speech bubble beside the running timer: the comment goes with that session's worklog.
 
-Time goes in whole minutes. Leftover seconds wait for the next session on the same task. Worklogs wait in a queue while Jira can't be reached, and go out when it's back, each one once: after a request with an unknown outcome, Task Groups checks Jira's worklogs before sending it again. A small hourglass shows time still waiting. Each worklog belongs to the site and account it was made on and is never sent to another, even if you change the settings meanwhile. The same goes for leftover seconds and a comment not sent yet: they stay on your own task when its epic goes away.
+Time goes in whole minutes. Leftover seconds wait for the next session on the same task. Worklogs wait in a queue while Jira can't be reached, and go out when it's back, each one once: after a request with an unknown outcome, Task Groups checks Jira's worklogs before sending it again. A small hourglass shows time still waiting. Each worklog belongs to the site and account it was made on and is never sent to another, even if you change the settings meanwhile. The same goes for leftover seconds and a comment not sent yet: they stay with the epic they were made for. Move the task to another epic and they wait on it, unsent, until it comes back; with the timer running, the time so far goes to the first epic.
 
 ### When something's wrong
 
