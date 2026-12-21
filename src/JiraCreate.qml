@@ -24,8 +24,12 @@ Item {
   // after no answer can find it instead of making another.
   property string epicId: ""
   property double epicTriedAt: 0
+  property int epicTurn: 0           // goes up when one is called off
+  property bool epicSent: false      // too late for that
 
   function reset() {
+    epicTurn++
+    epicSent = false
     projects = []
     people = {}
     metas = {}
@@ -137,10 +141,17 @@ Item {
 
   // ---- making one
 
-  // what: see Create.issueBody(). look: whether an earlier try may have made
-  // it. Calls done(issue) or done(null, reply).
-  function make(meta, what, look, done) {
+  // order() says what to make, see Create.issueBody(), or null if it isn't
+  // wanted any more: it's asked again right before the request goes out, as
+  // things can change while Jira answers another, then with last true. look:
+  // whether an earlier try may have made it. Calls done(issue) or
+  // done(null, reply).
+  function make(meta, order, look, done) {
+    var what = order(false)
+    if (!what) return done(null, { problem: "gone" })
     function post() {
+      what = order(true)
+      if (!what) return done(null, { problem: "gone" })
       jira.request("POST", "/rest/api/3/issue", JSON.stringify(Create.issueBody(meta, what)), function(reply) {
         if (!reply.ok) return done(null, reply)
         var issue = { id: String(reply.json.id), key: String(reply.json.key) }
@@ -173,10 +184,13 @@ Item {
       return
     }
     creating = true
+    epicSent = false
+    var turn = epicTurn
     if (epicId === "") epicId = Model.newId()
     var round = jira.round
+    function wanted() { return round === jira.round && turn === epicTurn }
     function fail(reply) {
-      if (round !== jira.round) return
+      if (!wanted()) return
       creating = false
       // No answer: it may be there. Anything else says it isn't.
       var unsure = reply.sent === true && (reply.problem === "network" || reply.problem === "server" || reply.problem === "reply" || reply.problem === "large")
@@ -186,21 +200,27 @@ Item {
       backOff(reply)
     }
     jira.ask(function(next) {
+      if (!wanted()) return next()
       askMeta(form.project, "epic", function(meta, reply) {
         if (!meta) {
           fail(reply)
           return next()
         }
         var account = jira.account
-        make(meta, { id: epicId, project: form.project, summary: form.name, assignee: form.assignee, values: form.values }, epicTriedAt > 0, function(issue, reply) {
+        var id = epicId, look = epicTriedAt > 0
+        function order(last) {
+          if (last && wanted()) epicSent = true
+          return wanted() ? { id: id, project: form.project, summary: form.name, assignee: form.assignee, values: form.values } : null
+        }
+        make(meta, order, look, function(issue, reply) {
           if (!issue) {
-            fail(Object.assign({ sent: true }, reply))
+            fail(Object.assign({ sent: epicSent || look }, reply))
             return next()
           }
-          epicId = ""
-          epicTriedAt = 0
-          creating = false
-          if (round === jira.round) {
+          if (wanted()) {
+            epicId = ""
+            epicTriedAt = 0
+            creating = false
             store.apply(Create.addEpic(store.data_, issue, form.name, form.values, account, form.assignee === account.accountId, Date.now()))
             done("jira-" + issue.id)
           }
@@ -210,15 +230,30 @@ Item {
     }, function(why) { fail({ problem: why }) })
   }
 
+  // Calls off an epic whose request hasn't gone out.
+  function cancelEpic() {
+    if (!creating || epicSent) return
+    epicTurn++
+    creating = false
+  }
+
   // Makes the tasks waiting for it, at most 10 a round, then calls done().
   // stop(reply) ends the round instead: Jira can't be asked now.
   function makeTasks(done, stop) {
     function next(count) {
       var task = jira.stale() || count >= 10 ? null : Create.nextToCreate(store.data_, Date.now(), jira.account)
       if (!task) return done()
-      var group = Model.find(store.data_.groups, task.groupId)
-      var place = Create.placeOf(store.data_, task)
-      var project = Jira.project(place.parent)
+      var first = Create.order(store.data_, task.id, jira.account)
+      if (!first) {
+        jira.hold()
+        return done()
+      }
+      // The user can delete, move or rename it while Jira is being asked. In
+      // another place it's another request, which starts over.
+      function order() {
+        var now = Create.order(store.data_, task.id, jira.account)
+        return now && now.parent === first.parent && now.kind === first.kind ? now : null
+      }
       function refuse(why, detail) {
         if (store.apply(Create.refused(store.data_, task.id, why, detail))) return next(count + 1)
         jira.hold()
@@ -226,21 +261,23 @@ Item {
       }
       function failed(reply) {
         var why = trouble(reply)
+        if (!order() && (why === "gone" || why === "rejected" || why === "type")) return next(count + 1)
         if (why === "rejected" || why === "type") return refuse(why, Create.reason(reply.json))
         stop(reply)
       }
-      askMeta(project, place.kind, function(meta, reply) {
+      askMeta(first.project, first.kind, function(meta, reply) {
         if (!meta) return failed(reply)
-        var values = group.jira.fill || {}
-        var missing = Create.wrong(meta.fields, values).filter(function(id) { return Model.find(meta.fields, id).required })
+        var now = order()
+        if (!now) return next(count + 1)
+        var missing = Create.wrong(meta.fields, now.values).filter(function(id) { return Model.find(meta.fields, id).required })
         if (meta.blocked.length > 0) return refuse("rejected", meta.blocked.join(", "))
         if (missing.length > 0) return refuse("fields", "")
-        var look = task.create.attempts > 0
+        var look = Model.find(store.data_.tasks, task.id).create.attempts > 0
         if (!store.apply(Create.claimed(store.data_, task.id, Date.now()))) {
           jira.hold()
           return done()
         }
-        make(meta, { id: task.id, project: project, summary: task.title, parent: place.parent, assignee: jira.account.accountId, values: values }, look, function(issue, reply) {
+        make(meta, order, look, function(issue, reply) {
           if (!issue) return failed(reply)
           store.apply(Create.made(store.data_, task.id, issue, jira.account || { site: jira.run.site, accountId: task.create.accountId }, Date.now()))
           settle(task.id, issue, function() { next(count + 1) })

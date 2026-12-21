@@ -6,6 +6,7 @@
 #   types, fields-<type>, people, create, made, issue, assign, bulk
 #                                    - "<code> [retry-after]", then the body
 #   <name>.<n>                       - the reply to the n-th such request
+#   <name>.wait                      - seconds before each such reply
 # Every request is appended to ./log.
 dir=$(dirname "$0")
 IFS= read -r email
@@ -31,6 +32,7 @@ esac
 printf '%s %s %s %s %s\n' "$1" "$f" "$email" "$url" "$body" >> "$dir/log"
 n=$(( $(cat "$dir/$f.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$dir/$f.count"
+[ ! -e "$dir/$f.wait" ] || sleep "$(cat "$dir/$f.wait")"
 reply="$dir/$f.$n"
 [ -e "$reply" ] || reply="$dir/$f"
 [ -e "$reply" ] || { echo "HTTP 404 " >&2; exit 0; }

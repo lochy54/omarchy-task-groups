@@ -79,6 +79,19 @@ function placeOf(data, task) {
   return { kind: parent ? "subtask" : "task", parent: into && into.jira ? into.jira.key : "" }
 }
 
+// What a waiting task is to be made as, as things are now; null once it isn't
+// waiting for this account any more.
+function order(data, id, account) {
+  var t = Model.find(data.tasks, id), c = t && t.create
+  if (!account || !c || c.problem !== "" || c.site !== account.site || c.accountId !== account.accountId) return null
+  var place = placeOf(data, t), group = Model.find(data.groups, t.groupId)
+  if (!place.parent) return null
+  return {
+    id: id, project: place.parent.split("-")[0], kind: place.kind, parent: place.parent, summary: t.title,
+    assignee: account.accountId, values: group && group.jira && group.jira.fill || {}
+  }
+}
+
 // The task is now this issue; its time so far goes on it, and so does that of
 // its subtasks until they have issues of their own.
 function link(d, task, issue, nowMs) {

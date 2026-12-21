@@ -24,6 +24,9 @@ Rectangle {
   readonly property bool running: !note && item.timer.isRunning
   readonly property bool editing: view.editingId === item.id
   readonly property bool picking: !note && view.pickingId === item.id
+  // What a move being asked about would let Jira have.
+  readonly property var sends: !note && view.asking && view.asking.id === item.id
+    ? Model.sendsToJira(view.tasksData, item.id, view.asking.place) : null
   readonly property bool hasCursor: view.cursorId === item.id
   readonly property bool fromJira: !note && !!item.jira
   readonly property bool queued: !note && view.hasQueuedTime(item)
@@ -41,10 +44,11 @@ Rectangle {
   readonly property bool named: parentTask !== null && !nested && view.page !== parentTask.id && !editing
   readonly property real inset: nested ? Style.space(24) : 0
   readonly property var held: note || parentTask ? null : Model.tally(view.tasksData, item.id)
-  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || change !== null)
+  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || sends !== null || change !== null)
 
   implicitHeight: line.height + (picker.active ? picker.height + Style.space(10) : 0)
     + (statusPicker.active ? statusPicker.height + Style.space(10) : 0)
+    + (ask.active ? ask.height + Style.space(10) : 0)
     + (trouble.active ? trouble.height + Style.space(10) : 0)
   radius: Style.cornerRadius
   color: view.dragId === item.id ? Util.alpha(accent, 0.12)
@@ -366,6 +370,23 @@ Rectangle {
   }
 
   Loader {
+    id: ask
+    active: root.sends !== null
+    anchors.top: line.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: Style.space(36) + root.inset
+    anchors.rightMargin: Style.space(10)
+    sourceComponent: AskJira {
+      sends: root.sends || { name: "", key: "", subtasks: 0 }
+      strings: root.strings
+      onAgreed: root.view.moveAsked(true)
+      onKeptHere: root.view.moveAsked(false)
+      onCancelled: root.view.dontMove()
+    }
+  }
+
+  Loader {
     id: statusPicker
     active: root.change !== null
     anchors.top: line.bottom
@@ -384,7 +405,7 @@ Rectangle {
   Loader {
     id: trouble
     active: root.create !== null && root.create.problem !== ""
-    anchors.top: picker.active ? picker.bottom : line.bottom
+    anchors.top: picker.active ? picker.bottom : ask.active ? ask.bottom : line.bottom
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.leftMargin: Style.space(36) + root.inset

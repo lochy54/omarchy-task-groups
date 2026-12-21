@@ -205,3 +205,36 @@ test("projects and people, as the menus want them", () => {
   assert.deepEqual(plain(C.people([{ accountId: "b", displayName: "Bea", active: true }, { accountId: "c", displayName: "Old", active: false }], me)),
     [{ value: "acc-1", label: "Luca" }, { value: "b", label: "Bea" }])
 })
+
+test("moving tasks that are here already says first what Jira would get", () => {
+  let d = M.addGroup(J.sync(M.empty(), [epic(1), epic(2)], [issue(11, "Pay page", epic(1))], me, NOW), "Home", "g1")
+  d = M.addTask(d, "Trip", "g1", "m1", NOW)
+  d = M.addTask(d, "Flight", "m1", "m2", NOW)
+  d = M.addTask(d, "Alone", "", "m3", NOW)
+  const sent = (data, id, place) => plain(M.sendsToJira(data, id, place))
+  assert.deepEqual(sent(d, "m1", "jira-1"), { name: "Epic 1", key: "PRJ-1", subtasks: 1 })
+  assert.deepEqual(sent(d, "m3", "jira-11"), { name: "Pay page", key: "PRJ-11", subtasks: 0 })
+  assert.equal(sent(d, "m1", ""), null)
+  assert.equal(sent(d, "m3", "m1"), null)
+  assert.equal(sent(d, "m1", "gone"), null)
+  // The move alone sends nothing, and can be followed by a yes.
+  const moved = M.setGroup(d, "m1", "jira-1", NOW)
+  assert.deepEqual(plain(moved.tasks).filter(t => t.create), [])
+  assert.deepEqual(plain(M.forJira(moved, "m1").tasks).filter(t => t.create).map(t => t.id).sort(), ["m1", "m2"])
+  // One waiting to be made is asked about again in another epic, not in its own.
+  const waiting = M.forJira(moved, "m1")
+  assert.deepEqual(sent(waiting, "m1", "jira-2"), { name: "Epic 2", key: "PRJ-2", subtasks: 1 })
+  assert.equal(sent(waiting, "m1", "jira-1"), null)
+})
+
+test("order: what a waiting task is made as, by where it is and what it says now", () => {
+  let d = J.sync(added(), [epic(1), epic(2)], [issue(11, "Pay page", epic(1))], me, NOW)
+  assert.deepEqual(plain(C.order(d, "m1", me)), { id: "m1", project: "PRJ", kind: "task", parent: "PRJ-1", summary: "Call the client", assignee: "acc-1", values: {} })
+  d = M.forJira(M.setGroup(M.editTask(d, "m1", "Call"), "m1", "jira-11", NOW), "m1")
+  assert.deepEqual([C.order(d, "m1", me).kind, C.order(d, "m1", me).parent, C.order(d, "m1", me).summary], ["subtask", "PRJ-11", "Call"])
+  assert.equal(C.order(d, "m1", other), null)
+  assert.equal(C.order(d, "m1", null), null)
+  assert.equal(C.order(C.refused(d, "m1", "rejected", ""), "m1", me), null)
+  assert.equal(C.order(M.setGroup(d, "m1", "", NOW), "m1", me), null)
+  assert.equal(C.order(M.removeTask(d, "m1"), "m1", me), null)
+})

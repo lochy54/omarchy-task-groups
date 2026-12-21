@@ -348,6 +348,8 @@ Item {
         store.apply(Jira.sent(store.data_, entry.id))
         return sendNext(count + 1)
       }
+      // Gone from the queue meanwhile, it isn't sent.
+      if (!Model.find(store.data_.pendingWorklogs, entry.id)) return sendNext(count + 1)
       post(entry, count)
     })
   }

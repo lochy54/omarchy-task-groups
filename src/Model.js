@@ -525,6 +525,17 @@ function forJira(data, id) {
   })
 }
 
+// What moving a task there would let Jira have, if forJira() came after it:
+// { name, key, subtasks }, the first two of what it goes in. null for nothing.
+function sendsToJira(data, id, place) {
+  var into = find(data.groups, place) || find(data.tasks, place)
+  if (!into) return null
+  var moved = setGroup(data, id, place, 0), sent = forJira(moved, id)
+  if (sent === moved) return null
+  var task = find(sent.tasks, id), target = parentOf(sent, task) || find(sent.groups, task.groupId)
+  return { name: target.name || target.title, key: worklogTarget(sent, task), subtasks: childrenOf(sent, id).length }
+}
+
 // Calls that off, for its subtasks too. Time logged meanwhile goes on the epic
 // after all.
 function dropCreate(d, task) {

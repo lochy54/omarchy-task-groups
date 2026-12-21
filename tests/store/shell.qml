@@ -29,6 +29,8 @@
 //   jira-full   a file with no room left to note that a worklog is going out:
 //               it isn't sent, and nothing spins
 //   jira-odd    answers that make no sense are asked for again only after a wait
+//   jira-meant  a task moved, or an epic called off, while Jira is being asked
+//               is made where it is now, or not at all
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -486,6 +488,52 @@ ShellRoot {
         var waiting = a.data_.pendingWorklogs.length === 1
         var good = shell.seen.applied && waiting && !a.jira.busy && (full ? posts === 0 && shell.seen.room < 22 : posts === 1 && gets === 1)
         shell.finish(good, ["applied=" + shell.seen.applied + " room=" + shell.seen.room + " posts=" + posts + " checks=" + gets + " waiting=" + waiting + " busy=" + a.jira.busy])
+      }
+    }
+  }
+
+  // ---- jira-meant
+  property int meantStep: 0
+  Timer {
+    interval: 1000
+    repeat: true
+    running: shell.scenario === "jira-meant" && a.ready
+    onTriggered: {
+      shell.meantStep++
+      function creates() { return shell.fakeRequests("POST create") }
+      if (shell.meantStep === 1) {
+        a.applySettings(shell.jiraSettings)
+      } else if (shell.meantStep === 3) {
+        a.apply(Model.forJira(Model.addTask(a.data_, "Private", "jira-1", "m1", Date.now()), "m1"))
+      } else if (shell.meantStep === 4) {
+        shell.seen.asked = shell.fakeRequests("GET types").length
+        a.apply(Model.setGroup(a.data_, "m1", "", Date.now()))
+      } else if (shell.meantStep === 8) {
+        // One tried before is looked for first; meanwhile it changes place.
+        shell.seen.left = creates().length
+        var d = Model.forJira(Model.addTask(a.data_, "Old name", "jira-1", "m2", Date.now()), "m2")
+        var c = Model.find(d.tasks, "m2").create
+        c.attempts = 1
+        c.triedAt = new Date(Date.now() - 61000).toISOString()
+        a.apply(d)
+      } else if (shell.meantStep === 9) {
+        shell.seen.looked = shell.fakeRequests("POST made").length
+        a.apply(Model.editTask(Model.forJira(Model.setGroup(a.data_, "m2", "jira-11", Date.now()), "m2"), "m2", "New name"))
+      } else if (shell.meantStep === 15) {
+        shell.seen.moved = creates()
+        // An epic called off before it was sent.
+        a.jira.creator.metas = ({})
+        a.jira.creator.createEpic({ name: "Never", project: "PRJ", assignee: "acc-1", values: {} }, function() { shell.seen.epic = true })
+      } else if (shell.meantStep === 16) {
+        a.jira.creator.cancelEpic()
+      } else if (shell.meantStep === 20) {
+        stop()
+        var moved = shell.seen.moved
+        var good = shell.seen.asked === 1 && shell.seen.left === 0 && shell.seen.looked === 1 && moved.length === 1
+          && moved[0].indexOf('"parent":{"key":"PRJ-11"}') > 0 && moved[0].indexOf("New name") > 0
+          && creates().length === 1 && !shell.seen.epic && !a.jira.creator.creating && !a.jira.busy
+        shell.finish(good, ["asked=" + shell.seen.asked + " after leaving=" + shell.seen.left + " looked=" + shell.seen.looked
+          + " after moving=" + moved.length + " " + (moved[0] || "").slice(-230) + " after calling off=" + creates().length + " busy=" + a.jira.busy])
       }
     }
   }

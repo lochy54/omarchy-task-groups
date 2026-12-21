@@ -104,7 +104,12 @@ Page {
   }
   Keys.onTabPressed: step(true)
   Keys.onBacktabPressed: step(false)
-  Keys.onEscapePressed: cancelled()
+  Keys.onEscapePressed: cancel()
+
+  function cancel() {
+    if (creator) creator.cancelEpic()
+    cancelled()
+  }
 
   component Label: Text {
     width: parent ? parent.width : 0
@@ -211,7 +216,7 @@ Page {
     Ui.Button {
       text: root.strings.t("setup.cancel")
       foreground: Util.alpha(root.fg, 0.75)
-      onClicked: root.cancelled()
+      onClicked: root.cancel()
     }
     Label {
       readonly property string problem: root.creator ? root.creator.problem : ""

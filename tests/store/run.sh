@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
@@ -31,6 +31,12 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
     if [ "$scenario" = jira-odd ]; then
       echo TIMEOUT > "$fake/post.1"
       printf '%s\n' 200 'not what Jira sends' > "$fake/get"
+    fi
+    # Time to change things while Jira is being asked.
+    if [ "$scenario" = jira-meant ]; then
+      echo 2 > "$fake/types.wait"
+      echo 2 > "$fake/made.wait"
+      printf '%s\n' 200 '{"issues":[],"isLast":true}' > "$fake/made"
     fi
     # A subtask of the user's, in somebody else's task and epic.
     if [ "$scenario" = jira-tree ]; then

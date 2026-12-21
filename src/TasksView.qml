@@ -24,6 +24,7 @@ Item {
   property string chosen: "all"      // "all" | "none" | "notes" | "guide" | "jira" | a group's id, or a task's for its subtasks
   property string editingId: ""
   property string pickingId: ""
+  property var asking: null          // { id, place }: a move that would send a task to Jira
   property string cursorId: ""       // the row the keyboard is on
   property string dragId: ""
   property string dropView: ""
@@ -156,6 +157,7 @@ Item {
   function reset() {
     editingId = ""
     pickingId = ""
+    asking = null
     cursorId = ""
     namingGroup = false
     renaming = false
@@ -253,12 +255,10 @@ Item {
     if (notes) return save(Model.addNote(tasksData, text, Model.newId(), Date.now()))
     status = "todo"
     var id = Model.newId()
-    return saveForJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id)
+    // One typed in an epic's group, or in a task that's in Jira, is made there
+    // too: the field says so.
+    return save(Model.forJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id))
   }
-
-  // A task put in an epic's group, or in a task that's in Jira, is made there
-  // too.
-  function saveForJira(next, id) { return save(Model.forJira(next, id)) }
 
   function retryCreate(id, values) { save(Create.retry(tasksData, id, values)) }
 
@@ -269,6 +269,7 @@ Item {
     limit = page_
     editingId = ""
     pickingId = ""
+    asking = null
     flick.contentY = 0
     focusInput()
   }
@@ -320,6 +321,7 @@ Item {
 
   // Where a task goes next: a group for one of your own, a status for Jira's.
   function pick(id) {
+    asking = null
     if (!fromJira(id)) pickingId = pickingId === id ? "" : id
     else if (changeOf(id)) closeChange()
     else changeStatus(id, null)
@@ -336,11 +338,31 @@ Item {
     return Model.tree(tasksData, "").filter(function(r) { return r.id !== "none" && (r.depth === 0 || r.branch) && Model.accepts(tasksData, r.id, id) })
   }
 
-  // place: a group's id, a task's, or "" for no group.
+  // place: a group's id, a task's, or "" for no group. A task written to stay
+  // here goes to Jira only if the user says so.
   function moveTask(id, place) {
     pickingId = ""
+    asking = null
     if (fromJira(id)) return refocus()
-    saveForJira(Model.setGroup(tasksData, id, place, Date.now()), id)
+    if (Model.sendsToJira(tasksData, id, place)) asking = { id: id, place: place }
+    else save(Model.setGroup(tasksData, id, place, Date.now()))
+    refocus()
+  }
+
+  // The answer to that: whether Jira gets it too.
+  function moveAsked(toJira) {
+    var id = asking.id, place = asking.place
+    asking = null
+    // Its place may have gone meanwhile.
+    if (Model.find(tasksData.tasks, id) && (Model.find(tasksData.groups, place) || Model.find(tasksData.tasks, place))) {
+      var next = Model.setGroup(tasksData, id, place, Date.now())
+      save(toJira ? Model.forJira(next, id) : next)
+    }
+    refocus()
+  }
+
+  function dontMove() {
+    asking = null
     refocus()
   }
 
@@ -441,6 +463,7 @@ Item {
 
   function dragStart(id, text) {
     if (fromJira(id)) return
+    asking = null
     dragId = id
     ghostText.text = text
   }
@@ -483,7 +506,8 @@ Item {
 
   // Keys that reach here from the input, or while the cursor is on a row.
   Keys.onPressed: function(event) {
-    if (event.key === Qt.Key_Escape) root.closeRequested()
+    if (event.key === Qt.Key_Escape && root.asking) root.dontMove()
+    else if (event.key === Qt.Key_Escape) root.closeRequested()
     else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier)) root.goNext(-1)
     else if (event.key === Qt.Key_Tab) root.goNext(1)
     else if (event.modifiers & Qt.ControlModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && !root.notes && !root.guide && !root.searching) {
