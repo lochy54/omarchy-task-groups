@@ -17,6 +17,9 @@ var JIRA_ID = /^\d{1,20}$/
 var JIRA_SITE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/
 var MAX_STEPS = 30     // Jira statuses kept for an epic's group
 var MAX_COMMENT = 250
+var MAX_DETAIL = 300   // of what Jira says about a task it refused
+var FILL_KEY = /^[A-Za-z][A-Za-z0-9_]{0,60}$/
+var FILL_VALUE = /^[A-Za-z0-9_:.-]{1,128}$/
 var MAX_HELD = 10      // other accounts' unsent time and comment kept on a task
 
 function newId() {
@@ -76,13 +79,16 @@ function parse(text) {
     else slots[g.slot] = true
   })
   data.groups.forEach(function(g) { if (g.slot < 0) g.slot = freeSlot(data.groups) })
-  var known = {}
-  data.groups.forEach(function(g) { known[g.id] = true })
+  var known = {}, epics = {}
+  data.groups.forEach(function(g) {
+    known[g.id] = true
+    if (g.jira) epics[g.id] = true
+  })
   data.tasks = unique(data.tasks, function(t) { return clean(t.title, MAX_TEXT) }).map(function(t) {
     var timer = t.timer && typeof t.timer === "object" ? t.timer : {}
     var started = cleanTime(timer.lastStartedAt)
     var status = STATUSES.indexOf(t.status) >= 0 ? t.status : "todo"
-    return withHeld(withJira(Object.assign({}, t, {
+    return withCreate(withHeld(withJira(Object.assign({}, t, {
       id: cleanId(t.id),
       title: clean(t.title, MAX_TEXT),
       status: status,
@@ -93,7 +99,7 @@ function parse(text) {
       unloggedSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.unloggedSeconds)) || 0)),
       comment: cleanLine(t.comment, MAX_COMMENT),
       timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
-    }), cleanTaskJira(t.jira)), t.held)
+    }), cleanTaskJira(t.jira)), t.held), epics[t.groupId] ? t.create : null)
   })
   data.notes = unique(data.notes, function(n) { return clean(n.text, MAX_TEXT) })
     .map(function(n) { return Object.assign({}, n, { id: cleanId(n.id), text: clean(n.text, MAX_TEXT), createdAt: cleanTime(n.createdAt) }) })
@@ -105,12 +111,14 @@ function parse(text) {
   data.pendingWorklogs = unique(data.pendingWorklogs, function(w) {
     return JIRA_KEY.test(w.issueKey) && cleanTime(w.started) !== null && w.seconds >= 60 && w.seconds <= MAX_SECONDS
   }).slice(0, MAX_WORKLOGS).map(function(w) {
-    return {
+    var entry = {
       id: cleanId(w.id), issueKey: w.issueKey, started: w.started, seconds: Math.floor(w.seconds),
       attempts: Math.min(1000, Math.max(0, Math.floor(Number(w.attempts)) || 0)),
       sendingSince: cleanTime(w.sendingSince), problem: w.problem === "rejected" ? "rejected" : "",
       site: cleanSite(w.site), accountId: cleanAccountId(w.accountId), comment: cleanLine(w.comment, MAX_COMMENT)
     }
+    if (typeof w.taskId === "string" && w.taskId) entry.taskId = cleanId(w.taskId)
+    return entry
   })
   var account = data.jiraAccount
   data.jiraAccount = account && typeof account === "object" && cleanAccountId(account.accountId)
@@ -140,6 +148,39 @@ function withHeld(task, held) {
   return task
 }
 
+// A task still to be made in Jira, for one site and account (see Create.js):
+// attempts and triedAt tell how it's going, problem and detail why it stopped.
+function withCreate(task, c) {
+  if (c && typeof c === "object" && !task.jira && cleanSite(c.site) && cleanAccountId(c.accountId))
+    task.create = {
+      site: c.site, accountId: c.accountId, attempts: Math.min(1000, Math.max(0, Math.floor(Number(c.attempts)) || 0)),
+      triedAt: cleanTime(c.triedAt), problem: ["rejected", "fields"].indexOf(c.problem) >= 0 ? c.problem : "", detail: cleanLine(c.detail, MAX_DETAIL)
+    }
+  else delete task.create
+  return task
+}
+
+// What was filled in for an epic, kept for the tasks made in it: a text, or a
+// list of choices, by Jira's field id.
+function withFill(jira, fill) {
+  var out = {}
+  Object.keys(fill && typeof fill === "object" ? fill : {}).slice(0, 40).forEach(function(k) {
+    var v = fill[k]
+    v = Array.isArray(v) ? v.filter(function(x) { return FILL_VALUE.test(x) }).slice(0, 50) : typeof v === "string" ? v.slice(0, MAX_COMMENT) : ""
+    if (FILL_KEY.test(k) && v.length > 0) out[k] = v
+  })
+  if (Object.keys(out).length > 0) jira.fill = out
+  else delete jira.fill
+  return jira
+}
+
+// Jira's rich text, a paragraph for each line.
+function richText(text) {
+  return { type: "doc", version: 1, content: String(text).trim().split(/\n+/).map(function(line) {
+    return { type: "paragraph", content: line.trim() ? [{ type: "text", text: line.trim() }] : [] }
+  }) }
+}
+
 function cleanSite(site) { return typeof site === "string" && JIRA_SITE.test(site) ? site : "" }
 
 function cleanAccountId(id) { return typeof id === "string" && id.length <= 128 ? id : "" }
@@ -158,12 +199,20 @@ function cleanSteps(steps) {
 
 function cleanGroupJira(j) {
   if (!j || typeof j !== "object" || !JIRA_KEY.test(j.key) || !JIRA_ID.test(j.id)) return null
-  return { key: j.key, id: j.id, mine: j.mine === true, steps: cleanSteps(j.steps) }
+  var out = { key: j.key, id: j.id, mine: j.mine === true, steps: cleanSteps(j.steps) }
+  if (j.own === true) out.own = true
+  return withFill(withSince(out, j.since), j.fill)
 }
 
 function cleanTaskJira(j) {
   if (!j || typeof j !== "object" || !JIRA_KEY.test(j.key) || !JIRA_ID.test(j.id)) return null
-  return { key: j.key, id: j.id, step: cleanLine(j.step, 60) }
+  return withSince({ key: j.key, id: j.id, step: cleanLine(j.step, 60) }, j.since)
+}
+
+// When something was made here, until a sync first finds it.
+function withSince(jira, since) {
+  if (cleanTime(since)) jira.since = since
+  return jira
 }
 
 // UTF-8 length of a string.
@@ -265,7 +314,11 @@ function merge(base, local, remote) {
   // A task moved into a group the other side deleted goes ungrouped.
   var known = {}
   result.groups.forEach(function(g) { known[g.id] = true })
-  result.tasks.forEach(function(t) { if (t.groupId && !known[t.groupId]) t.groupId = "" })
+  result.tasks.forEach(function(t) {
+    if (!t.groupId || known[t.groupId]) return
+    t.groupId = ""
+    dropCreate(result, t)
+  })
   return result
 }
 
@@ -350,8 +403,27 @@ function setGroup(data, id, groupId) {
   if (fromJira(data.tasks, id)) return data
   return change(data, function(d) {
     var t = find(d.tasks, id)
-    if (t) t.groupId = find(d.groups, groupId) ? groupId : ""
+    if (!t || t.groupId === groupId) return
+    t.groupId = find(d.groups, groupId) ? groupId : ""
+    dropCreate(d, t)
   })
+}
+
+// Marks a task of your own in an epic's group as one to make in Jira.
+function forJira(data, id) {
+  var task = find(data.tasks, id)
+  var group = task && task.groupId ? find(data.groups, task.groupId) : null
+  var account = data.jiraAccount
+  if (!group || !group.jira || task.jira || task.create || !account || !account.site) return data
+  return change(data, function(d) {
+    find(d.tasks, id).create = { site: account.site, accountId: account.accountId, attempts: 0, triedAt: null, problem: "", detail: "" }
+  })
+}
+
+// Calls that off. Time logged meanwhile goes on the epic after all.
+function dropCreate(d, task) {
+  delete task.create
+  ;(d.pendingWorklogs || []).forEach(function(w) { if (w.taskId === task.id) delete w.taskId })
 }
 
 function spent(task, nowMs) {
@@ -400,12 +472,15 @@ function stop(data, task, nowMs) {
     task.unloggedSeconds = total
     return
   }
-  data.pendingWorklogs.push({
+  var entry = {
     id: issueKey + "@" + started, issueKey: issueKey, started: started, seconds: seconds,
     attempts: 0, sendingSince: null, problem: "",
     site: data.jiraAccount ? data.jiraAccount.site : "", accountId: data.jiraAccount ? data.jiraAccount.accountId : "",
     comment: task.comment || ""
-  })
+  }
+  // Once the task is made in Jira, its time goes there instead.
+  if (task.create) entry.taskId = task.id
+  data.pendingWorklogs.push(entry)
   task.unloggedSeconds = total - seconds
   task.comment = ""
 }

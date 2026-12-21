@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "Model.js" as Model
+import "Create.js" as Create
 import "Jira.js" as Jira
 
 // Groups down the side, the chosen group's tasks beside them, and the running
@@ -42,9 +43,9 @@ Item {
   readonly property var tasksData: store ? store.data_ : Model.empty()
   readonly property var group: Model.find(tasksData.groups, chosen)
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: ["all", "none", "notes", "guide", "jira"].indexOf(chosen) >= 0 || group ? chosen : "all"
+  readonly property string page: ["all", "none", "notes", "guide", "jira", "new"].indexOf(chosen) >= 0 || group ? chosen : "all"
   readonly property bool notes: page === "notes"
-  readonly property bool guide: page === "guide" || page === "jira" // a page to read, without tasks
+  readonly property bool guide: page === "guide" || page === "jira" || page === "new" // without tasks
   readonly property int page_: 100 // rows shown at first, and per "show more"
   property int limit: page_
   // The tabs of this page, and the open one: a page without the tab asked for
@@ -125,6 +126,7 @@ Item {
     cursorId = ""
     Qt.callLater(function() {
       if (root.page === "jira") jiraView.focusPage()
+      else if (root.page === "new") newGroup.start()
       else (root.guide ? guideView : input).forceActiveFocus()
     })
   }
@@ -185,8 +187,23 @@ Item {
     if (text.trim() === "") return false
     if (notes) return save(Model.addNote(tasksData, text, Model.newId(), Date.now()))
     status = "todo"
-    return save(Model.addTask(tasksData, text, group ? page : "", Model.newId(), Date.now()))
+    var id = Model.newId()
+    return saveForJira(Model.addTask(tasksData, text, group ? page : "", id, Date.now()), id)
   }
+
+  // A task put in an epic's group is made in Jira too.
+  function saveForJira(next, id) {
+    if (!save(Model.forJira(next, id))) return false
+    if (jira) jira.makeTasks()
+    return true
+  }
+
+  function retryCreate(id, values) {
+    save(Create.retry(tasksData, id, values))
+    if (jira) jira.makeTasks()
+  }
+
+  function keepHere(id) { save(Create.keepHere(tasksData, id)) }
 
   function show(next) {
     status = next
@@ -258,7 +275,7 @@ Item {
   function moveTask(id, groupId) {
     pickingId = ""
     if (fromJira(id)) return refocus()
-    save(Model.setGroup(tasksData, id, groupId))
+    saveForJira(Model.setGroup(tasksData, id, groupId), id)
     refocus()
   }
 
@@ -490,6 +507,8 @@ Item {
           foreground: Util.alpha(root.fg, 0.75)
           iconSize: Style.font.body
           onClicked: {
+            // With Jira on, a new group can be an epic too.
+            if (root.jira && root.jiraState !== "off") return root.go("new")
             root.namingGroup = true
             groupName.forceActiveFocus()
           }
@@ -602,6 +621,17 @@ Item {
     store: root.store
     strings: root.strings
     saveSettings: root.saveSettings
+  }
+
+  NewGroup {
+    id: newGroup
+    visible: root.page === "new"
+    anchors.fill: main
+    store: root.store
+    strings: root.strings
+    onGroupWanted: function(name) { root.go(root.createGroup(name)) }
+    onEpicMade: function(groupId) { if (root.page === "new") root.go(groupId) }
+    onCancelled: root.go("all")
   }
 
   Item {
@@ -806,7 +836,7 @@ Item {
         textFormat: Text.PlainText
         elide: Text.ElideRight
         text: root.notes ? root.strings.t("input.note")
-          : (root.group ? root.strings.t("input.in").arg(root.group.name) : root.strings.t("input.task"))
+          : (root.group ? root.strings.t(root.group.jira ? "input.epic" : "input.in").arg(root.group.name) : root.strings.t("input.task"))
         color: Util.alpha(root.fg, 0.5)
         font: input.font
       }

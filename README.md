@@ -9,7 +9,7 @@ Tasks in groups you name, with timers and notes, one click away in the [Omarchy]
 - **Timers**: time one task at a time, always in view along the bottom.
 - **Notes**: quick text you can copy with a click.
 - **Undo** for anything you delete.
-- **Jira Cloud, optional**: your epics become groups with your tasks in them, under the statuses they have in Jira. Close or move a task here and it changes there; every timer session becomes a worklog. Connect it from the panel, no terminal needed.
+- **Jira Cloud, optional**: your epics become groups with your tasks in them, under the statuses they have in Jira. Close or move a task here and it changes there; every timer session becomes a worklog. New epics and tasks can start here too. Connect it from the panel, no terminal needed.
 - **A guide inside the panel** covers all of this.
 - English and Italian, following Omarchy's language.
 
@@ -23,7 +23,7 @@ Click the checklist icon in the bar, type a task and press Enter. Hover over a t
 
 ## Jira
 
-Jira is off until you connect it. Then Task Groups reads your epics and tasks from Jira Cloud, and writes two things back: the time you spend, and the status changes you make.
+Jira is off until you connect it. Then Task Groups reads your epics and tasks from Jira Cloud, and writes back only what you do in the panel: the time you spend, the status changes you make, and the epics and tasks you create.
 
 ### Connect it
 
@@ -53,10 +53,21 @@ omarchy bar set lochy.task-groups jira On
 - **An epic becomes a group** when it's assigned to you, or when it holds a task assigned to you. The button beside its name opens it in Jira.
 - **Your tasks appear in their epic's group**, with their key; click it to open the task in Jira. Tasks assigned to other people don't appear, and neither do subtasks.
 - **The group's tabs are the statuses your tasks have in Jira**, whatever your team calls them.
-- **An epic's group goes away** when the epic is done, or when it's no longer yours and holds none of your tasks. Tasks you added to it yourself stay, under No group. Nothing is removed when Jira's answer is incomplete.
+- **An epic's group goes away** when the epic is done, or when it's no longer yours and holds none of your tasks. An epic you created here stays until it's done, whoever has it. Tasks not in Jira stay, under No group. Nothing is removed when Jira's answer is incomplete.
 - Groups and tasks from Jira can't be renamed, regrouped or deleted in the panel.
 
 Task Groups checks Jira every 30 seconds and each time you open the panel.
+
+### Creating epics and tasks
+
+With Jira on, **New group** has a box, **Create an epic in Jira**:
+
+- **Unticked**, it makes a group of your own. Nothing in it ever goes to Jira.
+- **Ticked**, it asks for the project, who to assign the epic to, and the fields your Jira has for an epic, such as supplier or product, with Jira's own choices. Required fields come first, marked *.
+
+**Each task you add to an epic's group is created in Jira too**, in that epic and assigned to you. That goes for every epic's group, and for tasks you move into one. If Jira requires more fields for a task, the panel asks once and remembers them for that epic. **Keep it here only** leaves the task out of Jira.
+
+Your team can see what you create, and deleting it is done in Jira. A task waits, with a small hourglass, while Jira can't be reached. When a request gets no answer, Task Groups looks for the epic or task in Jira before trying again, so nothing is made twice.
 
 ### Changing a status
 
@@ -73,7 +84,7 @@ When more than one status fits, Task Groups asks you which. If Jira refuses, the
 Each time a timer stops (you pause it, mark the task done, or start another), the session is sent to Jira as a worklog:
 
 - on the task itself, for a task from Jira;
-- on the epic, for a task you added by hand to an epic's group. The task's title is not sent.
+- on the epic, for a task in its group that you kept here only. The task's title is not sent.
 
 To say what you did, press the speech bubble beside the running timer: the comment goes with that session's worklog.
 
@@ -120,6 +131,8 @@ Your tasks are stored in `~/.local/share/omarchy-task-groups/tasks.json`.
 - every 30 seconds and when you open the panel, your epics and tasks: `POST /rest/api/3/search/jql` (a search, which changes nothing);
 - once an hour, the statuses of your tasks' projects: `GET /rest/api/3/project/<key>/statuses`;
 - when you change a status, what Jira allows and then the change: `GET` and `POST /rest/api/3/issue/<key>/transitions`;
+- when you open the form for a new epic or add a task to one, what can be created: `GET /rest/api/3/project/search`, `GET /rest/api/3/issue/createmeta/<project>/issuetypes` and `/<type>`, and `GET /rest/api/3/user/assignable/search`. The people it lists are never saved;
+- when you create an epic or a task: `POST /rest/api/3/issue`, then `GET` of its status, and `PUT /rest/api/3/issue/<key>/assignee` if the project's form has no assignee. Each one carries an issue property, `task-groups`, holding a random id;
 - each timer session, the worklog: `POST /rest/api/3/issue/<key>/worklog`, and `GET` of that issue's worklogs when an earlier try may have gone through.
 
 The token you paste goes straight to `~/.config/omarchy-task-groups/jira-token`, created readable only by you. It is read from there only if the file is yours and no one else can read it. It is handed to `curl` on its standard input, like everything else in a request (your email, the address, your comments), so none of it appears in a process list. The token is never written to `shell.json`, `tasks.json` or a log. Each request times out after 15 seconds and reads at most 1 MB. After errors the plugin backs off, up to 10 minutes; after Jira refuses the email or token, it waits until you change one of them.
@@ -148,7 +161,7 @@ Omarchy 4.5 or newer. Jira uses `curl`, which Omarchy includes.
 node --test tests/
 ```
 
-In a graphical session, `tests/store/run.sh` runs the real store in Quickshell: three stores saving over one file at once (no edit may be lost), a failed save that is retried, a file past the size limit, edits that pass the limits only once merged, and eight Jira runs against a stand-in for Jira: a sync; a worklog sent; a worklog whose first request timed out (it must reach Jira exactly once); a refused token (Jira must not be asked again until the token file changes); status changes (the worklog goes before the task is closed, and nothing moves until you choose between two statuses); a change of site halfway (nothing made for one site may reach the other); a token pasted in the panel (its file must be readable by you alone); and a slow start (Jira is read as soon as the tasks are).
+In a graphical session, `tests/store/run.sh` runs the real store in Quickshell: three stores saving over one file at once (no edit may be lost), a failed save that is retried, a file past the size limit, edits that pass the limits only once merged, and ten Jira runs against a stand-in for Jira: a sync; a worklog sent; a worklog whose first request timed out (it must reach Jira exactly once); a refused token (Jira must not be asked again until the token file changes); status changes (the worklog goes before the task is closed, and nothing moves until you choose between two statuses); a change of site halfway (nothing made for one site may reach the other); a token pasted in the panel (its file must be readable by you alone); a slow start (Jira is read as soon as the tasks are); a task created in Jira whose first request got no answer (it must be created once); and an epic created for somebody else (it must stay, and take a task).
 
 ## License
 

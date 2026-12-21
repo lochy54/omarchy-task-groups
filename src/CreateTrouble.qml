@@ -1,0 +1,79 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui as Ui
+import "Create.js" as Create
+import "Jira.js" as Jira
+
+// Why a task couldn't be made in Jira: the fields it wants, or its refusal.
+Column {
+  id: root
+
+  required property var task
+  required property var group        // the epic's group it's in
+  required property var creator      // JiraCreate.qml, or null
+  required property var strings
+  signal retried(var values)
+  signal keptHere()
+
+  readonly property bool asks: task.create.problem === "fields"
+  readonly property string project: group && group.jira ? Jira.project(group.jira.key) : ""
+  readonly property var meta: creator ? creator.metas[project + "/task"] || null : null
+  readonly property var fields: asks && meta ? meta.fields.filter(function(f) { return f.required }) : []
+  property var values: Object.assign({}, group && group.jira ? group.jira.fill : null)
+  property var wrong: []
+
+  Component.onCompleted: if (asks && creator && project) creator.needTaskMeta(project)
+
+  function retry() {
+    wrong = Create.wrong(fields, values)
+    if (wrong.length === 0) retried(values)
+  }
+
+  spacing: Style.space(6)
+
+  Text {
+    width: root.width
+    textFormat: Text.PlainText
+    wrapMode: Text.Wrap
+    text: root.strings.t("create.task." + root.task.create.problem) + (root.task.create.detail ? " " + root.task.create.detail : "")
+    color: root.asks ? Util.alpha(Commons.Color.popups.text, 0.75) : Commons.Color.urgent
+    font.family: Style.font.family
+    font.pixelSize: Style.font.bodySmall
+  }
+
+  FieldForm {
+    width: root.width
+    visible: root.fields.length > 0
+    fields: root.fields
+    strings: root.strings
+    values: root.values
+    wrong: root.wrong
+    people: root.creator && root.creator.people[root.project] || []
+    onEdited: function(id, value) {
+      var next = Object.assign({}, root.values)
+      next[id] = value
+      root.values = next
+    }
+  }
+
+  Row {
+    spacing: Style.space(4)
+
+    Ui.Button {
+      visible: !root.asks || root.fields.length > 0
+      text: root.strings.t(root.asks ? "create.make" : "create.retry")
+      bordered: true
+      foreground: Commons.Color.popups.text
+      fontSize: Style.font.bodySmall
+      onClicked: root.retry()
+    }
+    Ui.Button {
+      text: root.strings.t("create.keepHere")
+      bordered: true
+      foreground: Commons.Color.popups.text
+      fontSize: Style.font.bodySmall
+      onClicked: root.keptHere()
+    }
+  }
+}

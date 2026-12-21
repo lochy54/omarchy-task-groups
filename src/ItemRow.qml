@@ -31,10 +31,13 @@ Rectangle {
   readonly property var change: fromJira ? view.changeOf(item.id) : null
   // The task's status in Jira, where the tab doesn't already say it.
   readonly property string step: fromJira && view.page === "all" ? item.jira.step : ""
+  // Being made in Jira, or why it wasn't.
+  readonly property var create: !note && item.create ? item.create : null
   readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || change !== null)
 
   implicitHeight: line.height + (picker.active ? picker.height + Style.space(10) : 0)
     + (statusPicker.active ? statusPicker.height + Style.space(10) : 0)
+    + (trouble.active ? trouble.height + Style.space(10) : 0)
   radius: Style.cornerRadius
   color: view.dragId === item.id ? Util.alpha(accent, 0.12)
     : Util.alpha(tint, hasCursor ? 0.18 : (hot ? 0.1 : 0))
@@ -132,10 +135,10 @@ Rectangle {
       font.pixelSize: Style.font.bodySmall
     }
 
-    // Time, or a new status, on its way to Jira.
+    // The task, its time or a new status, on its way to Jira.
     Text {
       id: queuedMark
-      visible: (root.moving || (root.queued && !root.running)) && !root.editing
+      visible: (root.moving || (root.queued && !root.running) || (root.create !== null && root.create.problem === "")) && !root.editing
       anchors.right: time.visible ? time.left : parent.right
       anchors.rightMargin: time.visible ? Style.space(6) : Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
@@ -310,6 +313,24 @@ Rectangle {
       strings: root.strings
       onPicked: function(option) { root.view.changeStatus(root.item.id, option) }
       onOpenRequested: root.view.openTask(root.item.id)
+    }
+  }
+
+  Loader {
+    id: trouble
+    active: root.create !== null && root.create.problem !== ""
+    anchors.top: picker.active ? picker.bottom : line.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: Style.space(36)
+    anchors.rightMargin: Style.space(10)
+    sourceComponent: CreateTrouble {
+      task: root.item
+      group: Model.find(root.view.tasksData.groups, root.item.groupId)
+      creator: root.view.jira ? root.view.jira.creator : null
+      strings: root.strings
+      onRetried: function(values) { root.view.retryCreate(root.item.id, values) }
+      onKeptHere: root.view.keepHere(root.item.id)
     }
   }
 }

@@ -14,7 +14,7 @@ function load(name, globals) {
 }
 
 const M = load("Model.js", {})
-const J = load("Jira.js", { Model: M })
+const J = load("Jira.js", { Model: M, Create: load("Create.js", { Model: M }) })
 const plain = x => JSON.parse(JSON.stringify(x))
 
 test("settings: site and email validated", () => {

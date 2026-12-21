@@ -2,10 +2,11 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "Model.js" as Model
+import "Create.js" as Create
 import "Jira.js" as Jira
 
 // Keeps the Store in step with Jira Cloud, sends the worklogs it queues, and
-// makes the status changes asked for in the panel.
+// makes the status changes, epics and tasks asked for in the panel.
 // Only the plugin's service Store runs one.
 //
 // Every request goes through a helper: sh reads the token file (owner-only)
@@ -46,6 +47,10 @@ Item {
   property var steps: ({})           // each project's statuses, asked once an hour
   property double stepsAt: 0
 
+  // Other work for when no request is out: { run(next), fail(problem) }.
+  property var jobs: []
+  readonly property JiraCreate creator: JiraCreate { jira: root }
+
   // off: turned off in settings. setup: a setting or the token isn't right.
   readonly property string state: !check.on ? "off"
     : check.problems.length > 0 || tokenState !== "" ? "setup"
@@ -76,7 +81,9 @@ Item {
     steps = {}
     recent = {}
     moves = []
+    jobs = []
     change = null
+    creator.reset()
     problem = ""
     pauseUntil = 0
     failures = 0
@@ -154,10 +161,30 @@ Item {
           lastSync = now
           problem = ""
           failures = 0
-          sendQueue()
+          wrapUp()
         })
       })
     })
+  }
+
+  // What waits to go to Jira. New tasks go first: time may wait for them.
+  function wrapUp() { creator.makeTasks(sendQueue, failed) }
+
+  // Whether some task can be made now.
+  function toMake() {
+    return account !== null && Date.now() >= pauseUntil && Create.nextToCreate(store.data_, Date.now(), account) !== null
+  }
+
+  function makeTasks() {
+    if (!busy && state !== "off" && state !== "setup" && Date.now() >= pauseUntil) start(wrapUp)
+  }
+
+  // Runs job(next) once no request is out; fail(problem) if it can't be.
+  function ask(job, fail) {
+    if (state === "off" || state === "setup") return fail("setup")
+    if (Date.now() < pauseUntil && (problem === "auth" || problem === "rate")) return fail(problem)
+    jobs = jobs.concat([{ run: job, fail: fail }])
+    if (!busy) start(wrapUp)
   }
 
   // All pages of one query, up to 21 of 100 issues. Calls done(issues,
@@ -165,7 +192,7 @@ Item {
   function search(jql, done) {
     var issues = []
     function page(token, count) {
-      var body = { jql: jql, fields: Jira.FIELDS, maxResults: 100 }
+      var body = { jql: jql, fields: Jira.FIELDS, properties: [Create.PROPERTY], maxResults: 100 }
       if (token) body.nextPageToken = token
       read("POST", "/rest/api/3/search/jql", JSON.stringify(body), function(reply) {
         if (!reply.ok || !Array.isArray(reply.json.issues)) return failed(reply.ok ? { problem: "reply" } : reply)
@@ -216,7 +243,7 @@ Item {
     if (trouble !== "") return
     moves = moves.concat([{ taskId: taskId, want: want }])
     // Queued time goes first: Jira may take no worklogs on a closed issue.
-    if (!busy) start(sendQueue)
+    if (!busy) start(wrapUp)
   }
 
   function closeChange() { change = null }
@@ -317,6 +344,15 @@ Item {
       change = { taskId: moves[0].taskId, options: [], busy: false, problem: problem }
       moves = []
     }
+    if (jobs.length > 0 && !stale()) {
+      var job = jobs[0]
+      jobs = jobs.slice(1)
+      if (account) return job.run(finish)
+      job.fail(problem)
+      return finish()
+    }
+    // One added while the last requests were out.
+    if (!stale() && toMake()) return wrapUp()
     busy = false
     if (again) {
       again = false

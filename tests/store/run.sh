@@ -5,11 +5,11 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
-    "$here/../../src/Jira.qml" "$here/../../src/Jira.js" "$work/config/"
+    "$here/../../src/Jira.qml" "$here/../../src/Jira.js" "$here/../../src/JiraCreate.qml" "$here/../../src/Create.js" "$work/config/"
   fake=""
   case "$scenario" in jira*)
     fake="$work/jira"
@@ -21,6 +21,12 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
       echo TIMEOUT > "$fake/post.1"
       printf '%s\n' 200 '{"worklogs":[{"author":{"accountId":"acc-1"},"started":"2026-12-19T09:00:00.000+0000","timeSpentSeconds":300}]}' > "$fake/get"
     fi
+    # The first new issue gets no answer, though Jira made it.
+    if [ "$scenario" = jira-create ]; then
+      echo TIMEOUT > "$fake/create.1"
+      printf '%s\n' 200 '{"issues":[{"id":"70","key":"PRJ-70","fields":{},"properties":{"task-groups":{"id":"m1"}}}],"isLast":true}' > "$fake/made"
+    fi
+    [ "$scenario" = jira-epic ] && printf '%s\n' 201 '{"id":"71","key":"PRJ-71"}' > "$fake/create.2"
     [ "$scenario" = jira-setup ] && rm -r "$work/confighome/omarchy-task-groups"
     [ "$scenario" = jira-auth ] && printf '%s\n' 401 '{}' > "$fake/myself" ;;
   esac

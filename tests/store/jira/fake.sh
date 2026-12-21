@@ -2,7 +2,8 @@
 # Stands in for Jira.qml's curl helper in tests: same stdin (email,
 # address, body), same output (the body on stdout, "HTTP <code> <retry-after>" on
 # stderr, exit 28 for a timeout). Replies come from files beside it:
-#   myself, epics, tasks, post, get, statuses, transitions, move
+#   myself, epics, tasks, post, get, statuses, transitions, move, projects,
+#   types, fields-<type>, people, create, made, issue, assign
 #                                    - "<code> [retry-after]", then the body
 #   <name>.<n>                       - the reply to the n-th such request
 # Every request is appended to ./log.
@@ -12,8 +13,16 @@ IFS= read -r url
 IFS= read -r body
 case "$url" in
   */myself) f=myself ;;
-  */search/jql) case "$body" in *Epic*) f=epics ;; *) f=tasks ;; esac ;;
+  */search/jql) case "$body" in *created*) f=made ;; *Epic*) f=epics ;; *) f=tasks ;; esac ;;
   */project/*/statuses) f=statuses ;;
+  */project/search*) f=projects ;;
+  */issuetypes\?*) f=types ;;
+  */issuetypes/*) f=${url##*/issuetypes/}; f=fields-${f%%\?*} ;;
+  */user/assignable/*startAt=0) f=people ;;
+  */user/assignable/*) printf 'HTTP 200\n' >&2; echo '[]'; exit 0 ;;
+  */issue) f=create ;;
+  */assignee) f=assign ;;
+  */issue/*\?fields=status) f=issue ;;
   */transitions) if [ "$1" = POST ]; then f=move; else f=transitions; fi ;;
   */worklog*) if [ "$1" = POST ]; then f=post; else f=get; fi ;;
   *) f=unknown ;;

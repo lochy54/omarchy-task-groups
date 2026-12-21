@@ -1,0 +1,2 @@
+200
+{"fields": [{"fieldId": "summary", "name": "Summary", "required": true, "schema": {"type": "string", "system": "summary"}}, {"fieldId": "customfield_1", "name": "Supplier", "required": true, "hasDefaultValue": false, "schema": {"type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select"}, "allowedValues": [{"id": "10", "value": "Rossi"}, {"id": "11", "value": "Bianchi"}]}]}

@@ -18,6 +18,10 @@
 //               saved for the user's eyes only (run.sh checks the file)
 //   jira-start  Jira is read as soon as the data file is, even when that takes
 //               longer than checking the settings (run.sh holds the lock)
+//   jira-create a task added to an epic is made in Jira once, though the first
+//               request got no answer, and its time goes on it
+//   jira-epic   an epic made from the form, for somebody else, stays and takes
+//               a task
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -310,6 +314,80 @@ ShellRoot {
           && a.jira.state === "ok" && a.data_.groups.length === 1
         shell.finish(good, ["before=" + shell.seen.before + " bad token taken=" + shell.seen.bad + " saved=" + shell.seen.saved
           + " after=" + a.jira.state])
+      }
+    }
+  }
+
+  // ---- jira-create
+  property int createStep: 0
+  Timer {
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-create" && a.ready
+    onTriggered: {
+      shell.createStep++
+      if (shell.createStep === 1) {
+        a.applySettings(shell.jiraSettings)
+      } else if (shell.createStep === 2) {
+        var d = Model.forJira(Model.addTask(a.data_, "Call", "jira-1", "m1", Date.now()), "m1")
+        d = Model.toggleTimer(d, "m1", shell.sessionStart)
+        a.apply(Model.toggleTimer(d, "m1", shell.sessionStart + 300000))
+        a.jira.makeTasks()
+      } else if (shell.createStep === 3) {
+        shell.seen.early = shell.fakeRequests("POST post").length
+        // A minute later.
+        var later = Model.copy(a.data_)
+        Model.find(later.tasks, "m1").create.triedAt = new Date(Date.now() - 61000).toISOString()
+        a.apply(later)
+        a.jira.pauseUntil = 0
+        a.jira.syncNow()
+      } else if (shell.createStep === 5) {
+        a.jira.syncNow()
+      } else if (shell.createStep === 6) {
+        stop()
+        var task = Model.find(Model.parse(shell.fileText()).tasks, "m1")
+        var creates = shell.fakeRequests("POST create"), posts = shell.fakeRequests("POST post")
+        var good = creates.length === 1 && creates[0].indexOf('"parent":{"key":"PRJ-1"}') > 0 && creates[0].indexOf('"accountId":"acc-1"') > 0
+          && shell.seen.early === 0 && posts.length === 1 && posts[0].indexOf("/issue/PRJ-70/worklog") > 0
+          && !!task.jira && task.jira.key === "PRJ-70" && !task.create
+        shell.finish(good, ["creates=" + creates.length + " worklogs before=" + shell.seen.early + " after=" + posts.length
+          + " task=" + JSON.stringify(task.jira || task.create)])
+      }
+    }
+  }
+
+  // ---- jira-epic
+  property int epicStep: 0
+  Timer {
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-epic" && a.ready
+    onTriggered: {
+      shell.epicStep++
+      var c = a.jira.creator
+      if (shell.epicStep === 1) {
+        a.applySettings(shell.jiraSettings)
+      } else if (shell.epicStep === 2) {
+        c.loadProjects()
+        c.loadProject("PRJ")
+      } else if (shell.epicStep === 3) {
+        shell.seen.offered = c.projects.length + "/" + c.people.PRJ.length + "/" + c.metas["PRJ/epic"].fields.length + "/" + c.waiting + c.problem
+        c.createEpic({ name: "Launch", project: "PRJ", assignee: "acc-9", values: { customfield_1: "10" } }, function(id) { shell.seen.group = id })
+      } else if (shell.epicStep === 4) {
+        a.apply(Model.forJira(Model.addTask(a.data_, "Call", "jira-70", "m1", Date.now()), "m1"))
+        a.jira.makeTasks()
+      } else if (shell.epicStep === 5) {
+        a.jira.syncNow()
+      } else if (shell.epicStep === 6) {
+        stop()
+        var file = Model.parse(shell.fileText())
+        var creates = shell.fakeRequests("POST create"), assigns = shell.fakeRequests("PUT assign")
+        var task = Model.find(file.tasks, "m1")
+        var good = shell.seen.offered === "1/2/1/0" && shell.seen.group === "jira-70" && creates.length === 2 && assigns.length === 1
+          && creates[0].indexOf('"customfield_1":{"id":"10"}') > 0 && assigns[0].indexOf('"accountId":"acc-9"') > 0
+          && creates[1].indexOf('"parent":{"key":"PRJ-70"}') > 0 && !!Model.find(file.groups, "jira-70") && !!task.jira && task.jira.step === "To Do"
+        shell.finish(good, ["offered=" + shell.seen.offered + " group=" + shell.seen.group + " creates=" + creates.length + " assigns=" + assigns.length
+          + " task=" + JSON.stringify(task.jira || task.create) + " problem=" + c.problem + c.detail])
       }
     }
   }

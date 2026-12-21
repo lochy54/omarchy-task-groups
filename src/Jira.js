@@ -1,4 +1,5 @@
 .import "Model.js" as Model
+.import "Create.js" as Create
 
 // Jira Cloud logic with no I/O: settings, mapping search results onto the task
 // data, and the worklog queue. Jira.qml does the requests.
@@ -41,10 +42,12 @@ function cleanToken(text) {
 
 // ---- reading Jira
 
-var EPIC_JQL = "assignee = currentUser() AND issuetype = Epic AND statusCategory != Done"
+// The user's epics, and those made here for somebody else: sync() tells them
+// from the others the user created.
+var EPIC_JQL = "(assignee = currentUser() OR creator = currentUser()) AND issuetype = Epic AND statusCategory != Done"
 var TASK_JQL = "assignee = currentUser() AND parent is not EMPTY AND issuetype not in subTaskIssueTypes()"
   + " AND (statusCategory != Done OR updated >= -14d)"
-var FIELDS = ["summary", "status", "parent", "issuetype", "updated"]
+var FIELDS = ["summary", "status", "parent", "issuetype", "updated", "assignee"]
 var STATUS_OF = { "new": "todo", "indeterminate": "in_progress", "done": "done" }
 
 function category(fields) {
@@ -62,7 +65,13 @@ function valid(issue) {
 }
 
 function groupIdFor(epicId) { return "jira-" + epicId }
-function taskIdFor(issueId) { return "jira-" + issueId }
+
+// The task an issue already is here: linked to it, or made from here with no
+// answer yet.
+function taskOf(d, issue) {
+  var id = String(issue.id), made = Create.mark(issue)
+  return d.tasks.filter(function(t) { return t.jira ? t.jira.id === id : !!t.create && t.id === made })[0] || null
+}
 
 function statusOf(fields) { return STATUS_OF[category(fields)] }
 
@@ -104,7 +113,9 @@ function dropGroups(d, gone, nowMs) {
   d.tasks.forEach(function(t) { if (gone[t.groupId] && t.timer.isRunning) Model.stop(d, t, nowMs) })
   d.tasks = d.tasks.filter(function(t) { return !(gone[t.groupId] && t.jira) })
   d.tasks.forEach(function(t) {
-    if (gone[t.groupId]) t.groupId = ""
+    if (!gone[t.groupId]) return
+    t.groupId = ""
+    Model.dropCreate(d, t)
   })
   d.groups = d.groups.filter(function(g) { return !gone[g.id] })
 }
@@ -175,7 +186,11 @@ function sync(data, epics, tasks, account, nowMs, options) {
     wanted[id].updated = Math.max(wanted[id].updated, Date.parse(updated) || 0)
   }
   ;(epics || []).forEach(function(e) {
-    if (valid(e) && isEpic(e.fields) && category(e.fields) !== "done") want(e, true, e.fields.updated)
+    if (!valid(e) || !isEpic(e.fields) || category(e.fields) === "done") return
+    var who = e.fields.assignee
+    var mine = who === undefined || (who !== null && who.accountId === account.accountId)
+    var known = Model.find(d.groups, groupIdFor(e.id))
+    if (mine || Create.mark(e) !== "" || (known && known.jira && known.jira.own)) want(e, mine, e.fields.updated)
   })
   var mineTasks = []
   ;(tasks || []).forEach(function(t) {
@@ -197,7 +212,9 @@ function sync(data, epics, tasks, account, nowMs, options) {
     var g = !t.jira && t.groupId ? Model.find(d.groups, t.groupId) : null
     if (g && g.jira) holding[g.jira.id] = true
   })
-  var staying = d.groups.filter(function(g) { return !g.jira || (!complete && !wanted[g.jira.id]) }).length
+  // One made here moments ago may not be in the search yet.
+  function stays(g) { return !g.jira || (!wanted[g.jira.id] && (!complete || Create.fresh(g.jira, nowMs))) }
+  var staying = d.groups.filter(stays).length
   var room = Math.max(0, Model.MAX_GROUPS - staying)
   function rank(id) { return holding[id] ? 2 : !complete && shown[id] ? 1 : 0 }
   order.sort(function(a, b) { return rank(b) - rank(a) || wanted[b].updated - wanted[a].updated })
@@ -206,7 +223,7 @@ function sync(data, epics, tasks, account, nowMs, options) {
   d.jiraHidden = Math.max(0, order.length - room)
 
   var gone = {}
-  d.groups.forEach(function(g) { if (g.jira && !kept[g.jira.id] && (complete || wanted[g.jira.id])) gone[g.id] = true })
+  d.groups.forEach(function(g) { if (!stays(g) && !kept[g.jira.id]) gone[g.id] = true })
   dropGroups(d, gone, nowMs)
 
   order.forEach(function(id) {
@@ -218,6 +235,8 @@ function sync(data, epics, tasks, account, nowMs, options) {
     if (g) {
       // Without an answer about statuses, the ones known before stay.
       if (link.steps.length === 0) link.steps = g.jira.steps || []
+      if (g.jira.own) link.own = true
+      Model.withFill(link, g.jira.fill)
       g.name = name
       g.jira = link
     } else {
@@ -230,18 +249,19 @@ function sync(data, epics, tasks, account, nowMs, options) {
   mineTasks.forEach(function(t) {
     var epicId = String(t.fields.parent.id)
     if (!kept[epicId]) return
-    var id = taskIdFor(t.id)
-    present[id] = true
-    var task = Model.find(d.tasks, id)
+    var task = taskOf(d, t)
+    if (task && !task.jira) Create.link(d, task, t, nowMs)
     if (!task) {
       if (d.tasks.length >= Model.MAX_TASKS) return
       task = {
-        id: id, title: "", status: "todo", groupId: "", createdAt: new Date(nowMs).toISOString(), completedAt: null,
+        id: "jira-" + t.id, title: "", status: "todo", groupId: "", createdAt: new Date(nowMs).toISOString(), completedAt: null,
         timeSpentSeconds: 0, unloggedSeconds: 0, comment: "", timer: { isRunning: false, lastStartedAt: null },
         jira: { key: t.key, id: String(t.id), step: "" }
       }
       d.tasks.unshift(task)
     }
+    present[task.id] = true
+    delete task.jira.since
     task.title = Model.clean(t.fields.summary, Model.MAX_TEXT) || t.key
     task.groupId = groupIdFor(epicId)
     task.jira.key = t.key
@@ -250,8 +270,9 @@ function sync(data, epics, tasks, account, nowMs, options) {
 
   // Jira tasks no longer in the search: unassigned, or closed long ago.
   if (complete) {
-    d.tasks.forEach(function(t) { if (t.jira && !present[t.id] && t.timer.isRunning) Model.stop(d, t, nowMs) })
-    d.tasks = d.tasks.filter(function(t) { return !t.jira || present[t.id] })
+    var left = function(t) { return t.jira && !present[t.id] && !Create.fresh(t.jira, nowMs) }
+    d.tasks.forEach(function(t) { if (left(t) && t.timer.isRunning) Model.stop(d, t, nowMs) })
+    d.tasks = d.tasks.filter(function(t) { return !left(t) })
   }
   return d
 }
@@ -331,6 +352,9 @@ function nextToSend(data, nowMs, account) {
     var w = list[i]
     if (w.problem !== "" || !belongs(w, account)) continue
     if (w.sendingSince && nowMs - Date.parse(w.sendingSince) < CLAIM_MS) continue
+    // Its task is about to have an issue of its own.
+    var task = w.taskId ? Model.find(data.tasks, w.taskId) : null
+    if (task && task.create) continue
     return w
   }
   return null
@@ -389,6 +413,6 @@ function startedFormat(iso) {
 // The body of a worklog; the comment in Jira's document format.
 function worklogBody(entry) {
   var body = { timeSpentSeconds: entry.seconds, started: startedFormat(entry.started) }
-  if (entry.comment) body.comment = { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: entry.comment }] }] }
+  if (entry.comment) body.comment = Model.richText(entry.comment)
   return body
 }
