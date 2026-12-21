@@ -20,7 +20,8 @@ function fresh(link, nowMs) { return !!link.since && nowMs - Date.parse(link.sin
 function nextToCreate(data, nowMs, account) {
   if (!account) return null
   return data.tasks.filter(function(t) {
-    var c = t.create
+    var c = t.create, parent = Model.parentOf(data, t)
+    if (parent && !parent.jira) return false    // that one goes first
     return c && c.problem === "" && c.site === account.site && c.accountId === account.accountId
       && (c.attempts === 0 || !c.triedAt || nowMs - Date.parse(c.triedAt) >= RETRY_MS)
   }).pop() || null    // the oldest: new tasks go on top
@@ -57,7 +58,7 @@ function retry(data, id, values) {
   })
 }
 
-// Leaves a task here only, its time going on the epic.
+// Leaves a task here only, with its subtasks, their time going on the epic.
 function keepHere(data, id) {
   return update(data, id, function(t, d) { Model.dropCreate(d, t) })
 }
@@ -72,12 +73,22 @@ function findMade(issues, id) {
   return (issues || []).filter(function(i) { return mark(i) === id && Model.JIRA_KEY.test(i.key) && Model.JIRA_ID.test(i.id) })[0] || null
 }
 
-// The task is now this issue; its time so far goes on it.
+// What a task is made as, and the key of what it goes in.
+function placeOf(data, task) {
+  var parent = Model.parentOf(data, task)
+  return { kind: parent ? "subtask" : "task", parent: (parent || Model.find(data.groups, task.groupId)).jira.key }
+}
+
+// The task is now this issue; its time so far goes on it, and so does that of
+// its subtasks until they have issues of their own.
 function link(d, task, issue, nowMs) {
-  var epic = Model.originOf(d, task)
-  if (epic && task.draftOf && Model.sameOrigin(task.draftOf, epic)) task.draftOf = Object.assign({}, epic, { issueKey: issue.key })
+  var drafts = [task].concat(Model.childrenOf(d, task.id)).filter(function(t) {
+    var from = Model.originOf(d, t)
+    return from && t.draftOf && Model.sameOrigin(t.draftOf, from)
+  })
   delete task.create
   task.jira = { key: issue.key, id: String(issue.id), step: "", since: new Date(nowMs).toISOString() }
+  drafts.forEach(function(t) { t.draftOf = Model.originOf(d, t) })
   ;(d.pendingWorklogs || []).forEach(function(w) {
     if (w.taskId !== task.id) return
     w.issueKey = issue.key
@@ -88,7 +99,12 @@ function link(d, task, issue, nowMs) {
 function made(data, id, issue, account, nowMs) {
   return update(data, id, function(t, d) {
     if (t.create.site !== account.site || t.create.accountId !== account.accountId) return
-    d.tasks = d.tasks.filter(function(x) { return !(x.jira && x.jira.id === String(issue.id)) })
+    // A sync may have found it already.
+    d.tasks = d.tasks.filter(function(x) {
+      if (!x.jira || x.jira.id !== String(issue.id)) return true
+      Model.childrenOf(d, x.id).forEach(function(k) { k.parentId = id })
+      return false
+    })
     link(d, t, issue, nowMs)
   })
 }
@@ -106,13 +122,14 @@ function addEpic(data, issue, name, values, account, mine, nowMs) {
 
 // ---- what Jira's create screen asks for
 
-// The type an epic or a task is made as, or "".
-function issueType(types, epic) {
+// The type an "epic", a "task" or a "subtask" is made as, or "".
+function issueType(types, kind) {
+  var level = { epic: 1, task: 0, subtask: -1 }[kind]
   var fit = (Array.isArray(types) ? types : []).filter(function(t) {
-    return t && Model.JIRA_ID.test(t.id) && !t.subtask && t.hierarchyLevel === (epic ? 1 : 0)
+    return t && Model.JIRA_ID.test(t.id) && !!t.subtask === (kind === "subtask") && t.hierarchyLevel === level
   })
   var plain = fit.filter(function(t) { return t.untranslatedName === "Task" || /^(task|attività)$/i.test(t.name) })
-  var best = (epic ? [] : plain).concat(fit)[0]
+  var best = (kind === "task" ? plain : []).concat(fit)[0]
   return best ? String(best.id) : ""
 }
 

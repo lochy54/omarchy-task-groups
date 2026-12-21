@@ -150,11 +150,11 @@ const META = [
 ]
 
 test("types: the epic, and the plain task", () => {
-  assert.equal(C.issueType(types, true), "1")
-  assert.equal(C.issueType(types, false), "2")
-  assert.equal(C.issueType([types[1]], false), "4")
-  assert.equal(C.issueType([types[1]], true), "")
-  assert.equal(C.issueType(null, true), "")
+  assert.equal(C.issueType(types, "epic"), "1")
+  assert.equal(C.issueType(types, "task"), "2")
+  assert.equal(C.issueType([types[1]], "task"), "4")
+  assert.equal(C.issueType([types[1]], "epic"), "")
+  assert.equal(C.issueType(null, "epic"), "")
 })
 
 test("fields: what the form can ask, required ones first", () => {

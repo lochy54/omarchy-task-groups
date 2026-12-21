@@ -72,7 +72,7 @@ function parse(text) {
 
   var data = Object.assign(empty(), raw)
   data.groups = unique(data.groups, function(g) { return cleanName(g.name) })
-    .map(function(g) { return withJira(Object.assign({}, g, { id: cleanId(g.id), name: cleanName(g.name) }), cleanGroupJira(g.jira)) })
+    .map(function(g) { return withFolded(withJira(Object.assign({}, g, { id: cleanId(g.id), name: cleanName(g.name) }), cleanGroupJira(g.jira)), g.folded) })
   var slots = {}
   data.groups.forEach(function(g) {
     if (!(g.slot >= 0 && g.slot < 1000 && g.slot === Math.floor(g.slot)) || slots[g.slot]) g.slot = -1
@@ -88,7 +88,7 @@ function parse(text) {
     var timer = t.timer && typeof t.timer === "object" ? t.timer : {}
     var started = cleanTime(timer.lastStartedAt)
     var status = STATUSES.indexOf(t.status) >= 0 ? t.status : "todo"
-    return withCreate(withDrafts(withJira(Object.assign({}, t, {
+    return withCreate(withDrafts(withJira(withParent(Object.assign({}, t, {
       id: cleanId(t.id),
       title: clean(t.title, MAX_TEXT),
       status: status,
@@ -99,7 +99,7 @@ function parse(text) {
       unloggedSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.unloggedSeconds)) || 0)),
       comment: cleanLine(t.comment, MAX_COMMENT),
       timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
-    }), cleanTaskJira(t.jira)), t.draftOf, t.held), epics[t.groupId] ? t.create : null)
+    }), t.parentId), cleanTaskJira(t.jira)), t.draftOf, t.held), epics[t.groupId] ? t.create : null)
   })
   data.notes = unique(data.notes, function(n) { return clean(n.text, MAX_TEXT) })
     .map(function(n) { return Object.assign({}, n, { id: cleanId(n.id), text: clean(n.text, MAX_TEXT), createdAt: cleanTime(n.createdAt) }) })
@@ -125,7 +125,37 @@ function parse(text) {
     ? { accountId: account.accountId, displayName: clean(account.displayName, 100), site: cleanSite(account.site) } : null
   data.jiraHidden = Math.min(1000, Math.max(0, Math.floor(Number(data.jiraHidden)) || 0))
   data.jiraQueueFull = data.jiraQueueFull === true
-  return data
+  return tidy(data)
+}
+
+function withFolded(group, folded) {
+  if (folded === true) group.folded = true
+  else delete group.folded
+  return group
+}
+
+// The task a subtask is in.
+function withParent(task, parentId) {
+  if (cleanId(parentId)) task.parentId = cleanId(parentId)
+  else delete task.parentId
+  return task
+}
+
+// Subtasks go one level deep and share their task's group: one that lost its
+// task stands on its own, and isn't made in Jira as something else.
+function tidy(d) {
+  var byId = {}
+  d.tasks.forEach(function(t) { byId[t.id] = t })
+  d.tasks.forEach(function(t) {
+    if (t.parentId === undefined) return
+    var p = byId[t.parentId]
+    if (p && p !== t && p.parentId === undefined) t.groupId = p.groupId
+    else {
+      delete t.parentId
+      dropCreate(d, t)
+    }
+  })
+  return d
 }
 
 // A record's `jira` link, or none when it isn't one.
@@ -165,7 +195,7 @@ function withCreate(task, c) {
   if (c && typeof c === "object" && !task.jira && cleanSite(c.site) && cleanAccountId(c.accountId))
     task.create = {
       site: c.site, accountId: c.accountId, attempts: Math.min(1000, Math.max(0, Math.floor(Number(c.attempts)) || 0)),
-      triedAt: cleanTime(c.triedAt), problem: ["rejected", "fields"].indexOf(c.problem) >= 0 ? c.problem : "", detail: cleanLine(c.detail, MAX_DETAIL)
+      triedAt: cleanTime(c.triedAt), problem: ["rejected", "fields", "type"].indexOf(c.problem) >= 0 ? c.problem : "", detail: cleanLine(c.detail, MAX_DETAIL)
     }
   else delete task.create
   return task
@@ -217,7 +247,9 @@ function cleanGroupJira(j) {
 
 function cleanTaskJira(j) {
   if (!j || typeof j !== "object" || !JIRA_KEY.test(j.key) || !JIRA_ID.test(j.id)) return null
-  return withSince({ key: j.key, id: j.id, step: cleanLine(j.step, 60) }, j.since)
+  var out = { key: j.key, id: j.id, step: cleanLine(j.step, 60) }
+  if (j.holder === true) out.holder = true
+  return withSince(out, j.since)
 }
 
 // When something was made here, until a sync first finds it.
@@ -330,7 +362,7 @@ function merge(base, local, remote) {
     t.groupId = ""
     dropCreate(result, t)
   })
-  return result
+  return tidy(result)
 }
 
 function change(data, fn) {
@@ -388,15 +420,42 @@ function removeGroup(data, id) {
   })
 }
 
-function addTask(data, title, groupId, id, nowMs) {
+// Folds a group's branch of the tree, or opens it.
+function setFolded(data, id, folded) {
+  return change(data, function(d) { var g = find(d.groups, id); if (g) withFolded(g, folded) })
+}
+
+// ---- subtasks
+
+function parentOf(data, task) { return task.parentId ? find(data.tasks, task.parentId) : null }
+
+function childrenOf(data, id) { return data.tasks.filter(function(t) { return t.parentId === id }) }
+
+// Where something put in `place` goes: a group, a task, or neither. A subtask
+// holds none, so there it goes beside it.
+function spot(data, place) {
+  var task = find(data.groups, place) ? null : find(data.tasks, place)
+  if (!task) return { groupId: find(data.groups, place) ? place : "", parentId: "" }
+  return { groupId: task.groupId, parentId: (parentOf(data, task) || task).id }
+}
+
+// Whether a task can be put there: not in itself, nor in another task while it
+// holds some.
+function accepts(data, place, id) {
+  var parentId = spot(data, place).parentId
+  return parentId === "" || (parentId !== id && childrenOf(data, id).length === 0)
+}
+
+// place: a group's id, a task's, or "" for no group.
+function addTask(data, title, place, id, nowMs) {
   if (!clean(title, MAX_TEXT)) return data
   return change(data, function(d) {
-    d.tasks.unshift({
-      id: id, title: clean(title, MAX_TEXT), status: "todo",
-      groupId: find(d.groups, groupId) ? groupId : "",
+    var to = spot(d, place)
+    d.tasks.unshift(withParent({
+      id: id, title: clean(title, MAX_TEXT), status: "todo", groupId: to.groupId,
       createdAt: new Date(nowMs).toISOString(), completedAt: null,
       timeSpentSeconds: 0, unloggedSeconds: 0, comment: "", timer: { isRunning: false, lastStartedAt: null }
-    })
+    }, to.parentId))
   })
 }
 
@@ -405,42 +464,58 @@ function editTask(data, id, title) {
   return change(data, function(d) { var t = find(d.tasks, id); if (t) t.title = clean(title, MAX_TEXT) })
 }
 
+// Its subtasks go with it.
 function removeTask(data, id) {
   if (fromJira(data.tasks, id)) return data
-  return change(data, function(d) { d.tasks = without(d.tasks, id) })
+  return change(data, function(d) { d.tasks = without(d.tasks, id).filter(function(t) { return t.parentId !== id }) })
 }
 
+// Moves a task of your own, and its subtasks with it, to `place`: see spot().
 // With the timer running, the session is split: the time so far stays with the
-// epic it was spent on.
-function setGroup(data, id, groupId, nowMs) {
-  if (fromJira(data.tasks, id)) return data
+// issue it was spent on.
+function setGroup(data, id, place, nowMs) {
+  if (fromJira(data.tasks, id) || !accepts(data, place, id)) return data
   return change(data, function(d) {
-    var t = find(d.tasks, id)
-    if (!t || t.groupId === groupId) return
-    var running = t.timer.isRunning && worklogTarget(d, t) !== ""
-    if (running) stop(d, t, nowMs)
-    t.groupId = find(d.groups, groupId) ? groupId : ""
-    dropCreate(d, t)
-    if (running) t.timer = { isRunning: true, lastStartedAt: new Date(nowMs).toISOString() }
-    settle(d, t)
+    var task = find(d.tasks, id), to = spot(d, place)
+    if (!task || (task.groupId === to.groupId && (task.parentId || "") === to.parentId)) return
+    function put(t, parentId) {
+      var running = t.timer.isRunning && worklogTarget(d, t) !== ""
+      if (running) stop(d, t, nowMs)
+      t.groupId = to.groupId
+      withParent(t, parentId)
+      dropCreate(d, t)
+      if (running) t.timer = { isRunning: true, lastStartedAt: new Date(nowMs).toISOString() }
+      settle(d, t)
+    }
+    childrenOf(d, id).forEach(function(t) { put(t, id) })
+    put(task, to.parentId)
   })
 }
 
-// Marks a task of your own in an epic's group as one to make in Jira.
+// Marks a task of your own in an epic's group as one to make in Jira, with its
+// subtasks. A subtask of a task kept here stays here too.
 function forJira(data, id) {
-  var task = find(data.tasks, id)
-  var group = task && task.groupId ? find(data.groups, task.groupId) : null
   var account = data.jiraAccount
-  if (!group || !group.jira || task.jira || task.create || !account || !account.site) return data
+  function fits(d, t) {
+    var group = t && t.groupId ? find(d.groups, t.groupId) : null
+    var parent = t ? parentOf(d, t) : null
+    return !!group && !!group.jira && !t.jira && !t.create && (!parent || !!parent.jira || !!parent.create)
+  }
+  if (!account || !account.site || !fits(data, find(data.tasks, id))) return data
   return change(data, function(d) {
-    find(d.tasks, id).create = { site: account.site, accountId: account.accountId, attempts: 0, triedAt: null, problem: "", detail: "" }
+    [find(d.tasks, id)].concat(childrenOf(d, id)).forEach(function(t) {
+      if (fits(d, t)) t.create = { site: account.site, accountId: account.accountId, attempts: 0, triedAt: null, problem: "", detail: "" }
+    })
   })
 }
 
-// Calls that off. Time logged meanwhile goes on the epic after all.
+// Calls that off, for its subtasks too. Time logged meanwhile goes on the epic
+// after all.
 function dropCreate(d, task) {
-  delete task.create
-  ;(d.pendingWorklogs || []).forEach(function(w) { if (w.taskId === task.id) delete w.taskId })
+  ;[task].concat(childrenOf(d, task.id)).forEach(function(t) {
+    delete t.create
+    ;(d.pendingWorklogs || []).forEach(function(w) { if (w.taskId === t.id) delete w.taskId })
+  })
 }
 
 function spent(task, nowMs) {
@@ -450,10 +525,12 @@ function spent(task, nowMs) {
   return total
 }
 
-// The issue a task's time is logged on: its own, or its epic's for a task
-// added by hand in an epic's group. "" logs nothing.
+// The issue a task's time is logged on: its own, or for one kept here, that of
+// the task or the epic it's in. "" logs nothing.
 function worklogTarget(data, task) {
   if (task.jira) return task.jira.key
+  var parent = parentOf(data, task)
+  if (parent && parent.jira) return parent.jira.key
   var group = task.groupId ? find(data.groups, task.groupId) : null
   return group && group.jira ? group.jira.key : ""
 }
@@ -601,11 +678,43 @@ function runningTask(data) {
   return null
 }
 
-// A view is "all", "none" (ungrouped) or a group's id.
+// Somebody else's task in Jira, here only as the branch the user's subtasks
+// are on.
+function holder(task) { return !!task.jira && task.jira.holder === true }
+
+// A view is "all", "none" (ungrouped), a group's id, or a task's for its
+// subtasks. A group shows the subtasks in it too.
 function inView(data, view) {
-  if (view === "all") return data.tasks
+  var branch = view !== "all" && view !== "none" && !find(data.groups, view)
   var groupId = view === "none" ? "" : view
-  return data.tasks.filter(function(t) { return t.groupId === groupId })
+  return data.tasks.filter(function(t) {
+    return !holder(t) && (view === "all" || (branch ? t.parentId === view : t.groupId === groupId))
+  })
+}
+
+// The sidebar's rows: each group, and under it the tasks that hold others,
+// until all of that is done. `open` is the view shown now, which is always
+// there. depth is 1 for a task; group is the group a row belongs to.
+function tree(data, open) {
+  var kids = {}
+  data.tasks.forEach(function(t) { if (t.parentId) (kids[t.parentId] = kids[t.parentId] || []).push(t) })
+  function branches(groupId) {
+    return data.tasks.filter(function(t) {
+      if (t.groupId !== groupId || t.parentId) return false
+      return t.id === open || (!!kids[t.id] && [t].concat(kids[t.id]).some(function(x) { return x.status !== "done" }))
+    })
+  }
+  var out = []
+  data.groups.concat([{ id: "", name: "" }]).forEach(function(g) {
+    var under = branches(g.id)
+    if (g.id === "" && data.groups.length === 0 && under.length === 0) return
+    out.push({ id: g.id || "none", name: g.name, group: g.id, depth: 0, jira: !!g.jira, holds: g.id !== "" && under.some(function(t) { return !!kids[t.id] }), folded: g.folded === true })
+    under.forEach(function(t) {
+      if (g.folded && t.id !== open) return
+      out.push({ id: t.id, name: cleanLine(t.title, 100), group: g.id, depth: 1, jira: !!t.jira, holds: false, folded: false })
+    })
+  })
+  return out
 }
 
 function tally(data, view) {
@@ -619,10 +728,11 @@ function tabId(step) { return step.name ? step.status + ":" + step.name.toLowerC
 // The tabs of a view: To do, In progress and Done, or in an epic's group the
 // statuses its tasks have in Jira. A tab without a name is one of the three.
 function tabs(data, view) {
-  var group = find(data.groups, view)
+  var task = find(data.groups, view) ? null : find(data.tasks, view)
+  var group = find(data.groups, task ? task.groupId : view)
   var steps = []
   if (group && group.jira) {
-    steps = cleanSteps((group.jira.steps || []).concat(inView(data, view)
+    steps = cleanSteps((group.jira.steps || []).concat(inView(data, group.id)
       .filter(function(t) { return t.jira && t.jira.step })
       .map(function(t) { return { name: t.jira.step, status: t.status } })))
   }
@@ -652,7 +762,22 @@ function tasksIn(data, view, status, tabs) {
   var tasks = inView(data, view).filter(function(t) { return tabs ? tabOf(tabs, t) === status : t.status === status })
   if (String(status).split(":")[0] === "done")
     tasks.sort(function(a, b) { return (Date.parse(b.completedAt) || 0) - (Date.parse(a.completedAt) || 0) })
-  return tasks
+  // Subtasks follow their task, when it's in the same tab.
+  var here = {}, below = {}
+  tasks.forEach(function(t) { here[t.id] = true })
+  var tops = tasks.filter(function(t) {
+    if (!t.parentId || !here[t.parentId]) return true
+    ;(below[t.parentId] = below[t.parentId] || []).push(t)
+    return false
+  })
+  return tops.reduce(function(out, t) { return out.concat(t, below[t.id] || []) }, [])
+}
+
+// Whether a subtask is listed right under its task in this view.
+function under(data, view, tabs, task) {
+  var parent = parentOf(data, task)
+  if (!parent || holder(parent) || parent.id === view) return false
+  return tabs ? tabOf(tabs, parent) === tabOf(tabs, task) : parent.status === task.status
 }
 
 // "all" is split by group; any other view is one section.
