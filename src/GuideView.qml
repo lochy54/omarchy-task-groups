@@ -51,4 +51,7 @@ Page {
 
   Heading { text: root.strings.t("guide.jira.title") }
   Body { text: root.strings.t("guide.jira.where") + " " + root.strings.t("guide.jira.what") }
+
+  Heading { text: root.strings.t("guide.time.title") }
+  Body { text: root.strings.t("guide.time.body") }
 }

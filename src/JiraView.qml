@@ -234,6 +234,12 @@ Page {
     color: Util.alpha(root.fg, 0.7)
     text: root.strings.t("guide.jira.what")
   }
+  Body {
+    visible: root.jira !== null && !root.asking
+    topPadding: Style.space(8)
+    color: Util.alpha(root.fg, 0.7)
+    text: root.strings.t("guide.time.body")
+  }
 
   // ---- worklogs that won't go out on their own
 
