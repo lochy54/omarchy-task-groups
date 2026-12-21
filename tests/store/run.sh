@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
@@ -33,6 +33,10 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
     mkdir -m 700 "$work/data/omarchy-task-groups"
     awk 'BEGIN { printf "{\"notes\":["; for (i = 1; i < 500; i++) printf "%s{\"id\":\"n%d\",\"text\":\"note\"}", (i > 1 ? "," : ""), i; print "]}" }' \
       > "$work/data/omarchy-task-groups/tasks.json"
+  fi
+  if [ "$scenario" = jira-start ]; then
+    mkdir -m 700 "$work/data/omarchy-task-groups"
+    flock "$work/data/omarchy-task-groups/tasks.lock" sleep 4 &
   fi
   out=$(TG_SCENARIO=$scenario TG_JIRA_FAKE=$fake XDG_CONFIG_HOME="$work/confighome" XDG_DATA_HOME="$work/data" \
     timeout 60 qs -p "$work/config" 2>&1)

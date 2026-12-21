@@ -469,5 +469,11 @@ Item {
     onTriggered: root.state === "setup" || root.problem === "auth" ? root.checkToken() : root.syncNow()
   }
 
+  // The settings are often checked before the data file has been read.
+  Connections {
+    target: root.store
+    function onReadyChanged() { root.syncNow() }
+  }
+
   Component.onCompleted: checkToken()
 }

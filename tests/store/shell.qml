@@ -16,6 +16,8 @@
 //               statuses to choose from, nothing happens until one is chosen
 //   jira-setup  a token typed in the panel makes the connection work, and is
 //               saved for the user's eyes only (run.sh checks the file)
+//   jira-start  Jira is read as soon as the data file is, even when that takes
+//               longer than checking the settings (run.sh holds the lock)
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -310,6 +312,15 @@ ShellRoot {
           + " after=" + a.jira.state])
       }
     }
+  }
+
+  // ---- jira-start
+  Component.onCompleted: if (scenario === "jira-start") a.applySettings(jiraSettings)
+  Timer {
+    interval: 9000
+    running: shell.scenario === "jira-start"
+    onTriggered: shell.finish(a.jira.state === "ok" && a.data_.groups.length === 1,
+      ["after 9 s: " + a.jira.state + ", groups=" + a.data_.groups.length])
   }
 
   // ---- jira-switch

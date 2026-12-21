@@ -28,7 +28,11 @@ Item {
   property string dropView: ""
   property bool namingGroup: false
   property bool renaming: false
-  property bool commenting: false    // typing what the running session is about
+  // Typing what the running session is about: the task it belongs to, so the
+  // words never end up on another one.
+  property string commentingId: ""
+  property string commentBefore: ""
+  readonly property bool commenting: running !== null && running.id === commentingId
   property string status: "todo"     // the tab asked for, by id: see Model.tabs
   property var undoBefore: null
   property var undoAfter: null
@@ -113,7 +117,7 @@ Item {
     cursorId = ""
     namingGroup = false
     renaming = false
-    commenting = false
+    commentingId = ""
     closeChange()
   }
 
@@ -221,7 +225,7 @@ Item {
     now = Date.now()
     var starting = !task.timer.isRunning && task.status !== "done"
     if (!save(Model.toggleTimer(tasksData, id, now))) return
-    commenting = false
+    commentingId = ""
     // Work has begun, so Jira should say so too.
     if (starting && task.jira && task.status === "todo" && jiraState !== "off" && jiraState !== "setup")
       changeStatus(id, { status: "in_progress" })
@@ -246,8 +250,8 @@ Item {
   }
 
   function saveComment(text) {
-    if (running) save(Model.setComment(tasksData, running.id, text))
-    commenting = false
+    if (commenting) save(Model.setComment(tasksData, commentingId, text))
+    commentingId = ""
     refocus()
   }
 
@@ -977,10 +981,11 @@ Item {
       maximumLength: Model.MAX_COMMENT
       foreground: root.fg
       placeholderText: root.strings.t("comment.placeholder")
+      // Kept as it's typed: pausing or finishing the task sends it.
+      onTextEdited: if (root.commenting) root.save(Model.setComment(root.tasksData, root.commentingId, text))
       onAccepted: root.saveComment(text)
       Keys.onEscapePressed: {
-        root.commenting = false
-        root.refocus()
+        root.saveComment(root.commentBefore)
       }
     }
 
@@ -1033,8 +1038,9 @@ Item {
         foreground: root.running && root.running.comment ? root.accent : root.fg
         onClicked: {
           if (root.commenting) return root.saveComment(comment.text)
-          comment.text = root.running.comment || ""
-          root.commenting = true
+          root.commentBefore = root.running.comment || ""
+          comment.text = root.commentBefore
+          root.commentingId = root.running.id
           comment.forceActiveFocus()
         }
       }
