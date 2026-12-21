@@ -79,6 +79,8 @@ To say what you did, press the speech bubble beside the running timer: the comme
 
 Time goes in whole minutes. Leftover seconds wait for the next session on the same task. Worklogs wait in a queue while Jira can't be reached, and go out when it's back, each one once: after a request with an unknown outcome, Task Groups checks Jira's worklogs before sending it again. A small hourglass shows time still waiting. Each worklog belongs to the site and account it was made on and is never sent to another, even if you change the settings meanwhile. The same goes for leftover seconds and a comment not sent yet: they stay with the epic they were made for. Move the task to another epic and they wait on it, unsent, until it comes back; with the timer running, the time so far goes to the first epic.
 
+**When a task from Jira leaves the panel** (it's no longer yours, was closed long ago, or you disconnected), its time and comment not sent yet are kept for that issue, on its site and account. They go back on the task if it returns. Until then the Jira page lists them, where you can read or discard them.
+
 ### When something's wrong
 
 The line at the bottom of the sidebar says how Jira is doing; click it for the Jira page.
@@ -128,7 +130,7 @@ The plugin's service owns the tasks file, and the bar on every monitor shares it
 
 ## Limits
 
-The file holds at most 50 groups (epics from Jira included), 2,000 tasks, 500 notes and 500 worklogs waiting to be sent, up to 1 MB. A file past those limits is shown as an error and left untouched, and the panel refuses additions past them and says so. When the worklog queue is full, new time stays on the tasks and goes out with their next session.
+The file holds at most 50 groups (epics from Jira included), 2,000 tasks, 500 notes and 500 worklogs waiting to be sent, up to 1 MB. A file past those limits is shown as an error and left untouched, and the panel refuses additions past them and says so. When the worklog queue is full, new time stays on the tasks and goes out with their next session, or once there's room if the task has left the panel. Unsent time is kept for up to 500 issues that left it; past that, the oldest with less than a minute and no comment goes first.
 
 ## Remove
 

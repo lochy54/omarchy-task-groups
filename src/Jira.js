@@ -96,13 +96,23 @@ function sameSource(known, account) {
   return !!known && known.accountId === account.accountId && (known.site === account.site || !known.site)
 }
 
+// Takes Jira tasks out, keeping their time and comments not sent yet.
+function takeOut(d, goes, nowMs) {
+  d.tasks.forEach(function(t) {
+    if (!goes(t)) return
+    if (t.timer.isRunning) Model.stop(d, t, nowMs)
+    Model.keepDrafts(d, t, nowMs)
+  })
+  d.tasks = d.tasks.filter(function(t) { return !goes(t) })
+}
+
 // Drops these groups and the Jira tasks in them. Tasks added there by hand are
 // the user's own, so they stay, outside any group, with the seconds and the
 // comment that couldn't be queued. Timers stop first, while their time still
 // has an issue to go to.
 function dropGroups(d, gone, nowMs) {
   d.tasks.forEach(function(t) { if (gone[t.groupId] && t.timer.isRunning) Model.stop(d, t, nowMs) })
-  d.tasks = d.tasks.filter(function(t) { return !(gone[t.groupId] && t.jira) })
+  takeOut(d, function(t) { return gone[t.groupId] && !!t.jira }, nowMs)
   d.tasks.forEach(function(t) {
     if (gone[t.groupId]) t.groupId = ""
   })
@@ -116,7 +126,7 @@ function forget(data, nowMs) {
   var all = {}
   d.groups.forEach(function(g) { if (g.jira) all[g.id] = true })
   dropGroups(d, all, nowMs)
-  d.tasks = d.tasks.filter(function(t) { return !t.jira })
+  takeOut(d, function(t) { return !!t.jira }, nowMs)
   d.jiraAccount = null
   d.jiraHidden = 0
   return d
@@ -137,7 +147,7 @@ function sync(data, epics, tasks, account, nowMs, options) {
     var old = {}
     d.groups.forEach(function(g) { if (g.jira) old[g.id] = true })
     dropGroups(d, old, nowMs)
-    d.tasks = d.tasks.filter(function(t) { return !t.jira })
+    takeOut(d, function(t) { return !!t.jira }, nowMs)
   }
   d.jiraAccount = { accountId: account.accountId, displayName: Model.clean(account.displayName, 100), site: account.site }
 
@@ -222,15 +232,23 @@ function sync(data, epics, tasks, account, nowMs, options) {
     }
     task.title = Model.clean(t.fields.summary, Model.MAX_TEXT) || t.key
     task.groupId = groupIdFor(epicId)
+    // An issue moved to another project has another key: its draft follows.
+    if (task.draftOf && task.draftOf.issueKey === task.jira.key) task.draftOf.issueKey = t.key
     task.jira.key = t.key
+    Model.regainDraft(d, task)
     setStep(d, task, { name: stepName(t.fields), status: statusOf(t.fields) }, nowMs)
   })
 
   // Jira tasks no longer in the search: unassigned, or closed long ago.
-  if (complete) {
-    d.tasks.forEach(function(t) { if (t.jira && !present[t.id] && t.timer.isRunning) Model.stop(d, t, nowMs) })
-    d.tasks = d.tasks.filter(function(t) { return !t.jira || present[t.id] })
-  }
+  if (complete) takeOut(d, function(t) { return !!t.jira && !present[t.id] }, nowMs)
+  Model.queueDrafts(d, account, nowMs)
+  return d
+}
+
+// Discards a draft kept for a task no longer here.
+function dropDraft(data, id) {
+  var d = Model.copy(data)
+  d.jiraDrafts = Model.without(d.jiraDrafts, id)
   return d
 }
 

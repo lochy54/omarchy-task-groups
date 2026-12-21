@@ -25,6 +25,7 @@ Page {
   readonly property string problem: jira ? jira.problem : ""
   readonly property var account: tasksData.jiraAccount
   readonly property var unsent: Jira.unsendable(tasksData)
+  readonly property var kept: tasksData.jiraDrafts || []
   readonly property color fg: Commons.Color.popups.text
 
   property bool editing: false       // "Change" was pressed
@@ -268,6 +269,48 @@ Page {
         bordered: true
         foreground: root.fg
         onClicked: if (root.store) root.store.apply(Jira.discard(root.tasksData, entry.modelData.id))
+      }
+    }
+  }
+
+  // ---- time and comments of tasks no longer here, latest first
+
+  Heading {
+    visible: root.kept.length > 0
+    text: root.strings.t("kept.title")
+  }
+
+  Body {
+    visible: root.kept.length > 0
+    color: Util.alpha(root.fg, 0.7)
+    text: root.strings.t("kept.about")
+  }
+
+  Repeater {
+    model: root.kept.slice(-20).reverse()
+
+    Item {
+      id: draft
+      required property var modelData
+      width: parent ? parent.width : 0
+      height: Math.max(drop.height, words.implicitHeight)
+
+      Body {
+        id: words
+        width: draft.width - drop.width - Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        text: draft.modelData.issueKey + "  " + Model.clock(draft.modelData.seconds)
+          + (draft.modelData.site !== root.check.site ? "  " + (draft.modelData.site || "?") : "")
+          + (draft.modelData.comment ? "\n" + draft.modelData.comment : "")
+      }
+      Ui.Button {
+        id: drop
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.strings.t("guide.jira.discard")
+        bordered: true
+        foreground: root.fg
+        onClicked: if (root.store) root.store.apply(Jira.dropDraft(root.tasksData, draft.modelData.id))
       }
     }
   }

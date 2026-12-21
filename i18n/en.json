@@ -61,6 +61,8 @@
   "guide.jira.unavailable": "Jira works only in Omarchy's own bar.",
   "guide.jira.what": "An epic assigned to you, or holding a task of yours, becomes a group, and its tabs are your tasks' statuses in Jira. Marking a task done, starting its timer or choosing a status changes it in Jira too; when more than one status fits, you choose. When a timer stops, the time goes to Jira as a worklog: on the task, or on the epic for a task you added to its group. Write a comment beside the running timer to send it along. Tasks you add yourself are never sent, and stay if the epic goes. Task Groups checks Jira every 30 seconds and when you open this panel.",
   "guide.jira.refused": "Worklogs that weren't sent",
+  "kept.title": "Time not sent yet",
+  "kept.about": "From tasks that are no longer here. It goes back on them if they return.",
   "guide.jira.discard": "Discard",
   "jira.syncing": "Jira: syncing…",
   "jira.connected": "Jira · %1",

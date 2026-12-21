@@ -61,6 +61,8 @@
   "guide.jira.unavailable": "Jira funziona solo nella barra di Omarchy.",
   "guide.jira.what": "Un epic assegnato a te, o che contiene una tua attività, diventa un gruppo, e le sue schede sono gli stati che le tue attività hanno in Jira. Segnare un'attività come fatta, avviarne il timer o scegliere uno stato la cambia anche in Jira; se gli stati adatti sono più di uno, scegli tu. Quando un timer si ferma, il tempo va a Jira come worklog: sull'attività, o sull'epic per un'attività che hai aggiunto al suo gruppo. Se scrivi un commento accanto al timer in corso, parte insieme al tempo. Le attività che aggiungi tu non vengono mai inviate, e restano se l'epic sparisce. Task Groups controlla Jira ogni 30 secondi e quando apri il pannello.",
   "guide.jira.refused": "Worklog non inviati",
+  "kept.title": "Tempo non ancora inviato",
+  "kept.about": "Di attività che qui non ci sono più. Se tornano, torna anche il loro tempo.",
   "guide.jira.discard": "Scarta",
   "jira.syncing": "Jira: sincronizzazione…",
   "jira.connected": "Jira · %1",
