@@ -7,6 +7,7 @@ Tasks in groups you name, with timers and notes, one click away in the [Omarchy]
 - **Groups** sit down the side. Pick one to see only its tasks; anything you add goes into it. Drag a task onto a group to move it.
 - **Subtasks**: a task can hold others, and opens like a group.
 - **A tree** in the sidebar, always there: every group, its tasks and their subtasks, until they're done. Click one to go to it, or an arrow to fold a branch.
+- **Search** finds tasks, subtasks, groups and notes, by their words or Jira key, finished ones too.
 - **To do, In progress and Done** tabs in every group.
 - **Timers**: time one task at a time, always in view along the bottom.
 - **Notes**: quick text you can copy with a click.
@@ -116,6 +117,7 @@ The line at the bottom of the sidebar says how Jira is doing; click it for the J
 | Tab, Shift+Tab | Next or previous group |
 | Down, Up (or J, K) | Move between the input and the tasks |
 | Left, Right, or Ctrl+1 to 9 | Change tab (arrows from the task list) |
+| Ctrl+F, or / from the task list | Search |
 | Space | Mark done |
 | Enter | Start or pause the timer |
 | M | Move to a group, or change a Jira status |

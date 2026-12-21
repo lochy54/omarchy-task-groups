@@ -41,17 +41,17 @@ Item {
   property double now: Date.now()
 
   readonly property var tasksData: store ? store.data_ : Model.empty()
-  readonly property var group: Model.find(tasksData.groups, chosen)
+  readonly property var group: searching ? null : Model.find(tasksData.groups, chosen)
   // The task whose subtasks are shown, and the group shown or that it's in.
   readonly property var branch: {
-    var task = group ? null : Model.find(tasksData.tasks, chosen)
+    var task = group || searching ? null : Model.find(tasksData.tasks, chosen)
     return task && !task.parentId ? task : null
   }
   readonly property var home: branch ? Model.find(tasksData.groups, branch.groupId) : group
   // The Jira issue this page is about, or "".
   readonly property string pageKey: branch ? (branch.jira ? branch.jira.key : "") : group && group.jira ? group.jira.key : ""
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: ["all", "none", "notes", "guide", "jira", "new"].indexOf(chosen) >= 0 || group || branch ? chosen : "all"
+  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "jira", "new"].indexOf(chosen) >= 0 || group || branch ? chosen : "all"
   // The sidebar's rows, replaced only when they differ: typing a comment
   // changes the data at every key.
   readonly property var newTree: Model.tree(tasksData, branch ? chosen : "")
@@ -82,6 +82,10 @@ Item {
   Component.onCompleted: tree = newTree
   readonly property bool foldable: tree.some(function(r) { return r.holds })
   readonly property bool notes: page === "notes"
+  // Typing in the search field shows what it finds in place of the page, which
+  // comes back when it's emptied.
+  readonly property bool searching: searchField.text.trim() !== ""
+  readonly property var found: searching ? Model.search(tasksData, searchField.text) : { groups: [], sections: [], notes: [] }
   readonly property bool guide: page === "guide" || page === "jira" || page === "new" // without tasks
   readonly property int page_: 100 // rows shown at first, and per "show more"
   property int limit: page_
@@ -89,12 +93,12 @@ Item {
   // opens the first of the same kind.
   readonly property var tabList: Model.tabs(tasksData, page)
   readonly property var tab: Model.tabFor(tabList, status)
-  readonly property var capped: Model.capSections(notes || guide ? [] : Model.sections(tasksData, page, tab.id, tabList), limit)
+  readonly property var capped: Model.capSections(notes || guide ? [] : searching ? found.sections : Model.sections(tasksData, page, tab.id, tabList), limit)
   readonly property var sections: capped.sections
-  readonly property var shownNotes: notes ? tasksData.notes.slice(0, limit) : []
+  readonly property var shownNotes: notes ? tasksData.notes.slice(0, limit) : found.notes.slice(0, page_)
   readonly property int hidden: notes ? Math.max(0, tasksData.notes.length - limit) : capped.hidden
   readonly property var running: Model.runningTask(tasksData)
-  readonly property var tally: notes || guide ? { total: 0, done: 0, open: 0 } : Model.tally(tasksData, page)
+  readonly property var tally: notes || guide || searching ? { total: 0, done: 0, open: 0 } : Model.tally(tasksData, page)
   readonly property bool canUndo: undoAfter !== null && undoAfter === tasksData
   readonly property color fg: Commons.Color.popups.text
   readonly property color accent: Commons.Color.accent
@@ -156,13 +160,15 @@ Item {
     namingGroup = false
     renaming = false
     commentingId = ""
+    searchField.text = ""
     closeChange()
   }
 
   function focusInput() {
     cursorId = ""
     Qt.callLater(function() {
-      if (root.page === "jira") jiraView.focusPage()
+      if (root.searching) searchField.forceActiveFocus()
+      else if (root.page === "jira") jiraView.focusPage()
       else if (root.page === "new") newGroup.start()
       else (root.guide ? guideView : input).forceActiveFocus()
     })
@@ -269,7 +275,7 @@ Item {
 
   function showNext(step) {
     var i = tabList.indexOf(tab) + step
-    if (!notes && !guide && i >= 0 && i < tabList.length) show(tabList[i].id)
+    if (!notes && !guide && !searching && i >= 0 && i < tabList.length) show(tabList[i].id)
   }
 
   // Acting on the row under the cursor can move it to another tab, so the
@@ -410,8 +416,10 @@ Item {
     if (notes) return shownNotes
     var out = []
     sections.forEach(function(s) { out = out.concat(s.tasks) })
-    return out
+    return out.concat(shownNotes)
   }
+
+  function isNote(id) { return Model.find(tasksData.notes, id) !== null }
 
   function moveCursor(step) {
     var list = rows()
@@ -478,11 +486,12 @@ Item {
     if (event.key === Qt.Key_Escape) root.closeRequested()
     else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier)) root.goNext(-1)
     else if (event.key === Qt.Key_Tab) root.goNext(1)
-    else if (event.modifiers & Qt.ControlModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && !root.notes && !root.guide) {
+    else if (event.modifiers & Qt.ControlModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && !root.notes && !root.guide && !root.searching) {
       var wanted = root.tabList[event.key - Qt.Key_1]
       if (wanted) root.show(wanted.id)
     }
     else if (event.key === Qt.Key_O && event.modifiers & Qt.ControlModifier && root.pageKey) root.openIssue(root.pageKey)
+    else if (event.key === Qt.Key_F && event.modifiers & Qt.ControlModifier) searchField.start()
     else if (event.key === Qt.Key_Z && event.modifiers & Qt.ControlModifier && root.canUndo) root.undo()
     else return
     event.accepted = true
@@ -492,18 +501,20 @@ Item {
     id: keys
     Keys.onPressed: function(event) {
       var id = root.cursorId
+      var note = root.isNote(id)
       event.accepted = true
       if (event.key === Qt.Key_Left) root.showNext(LayoutMirroring.enabled ? 1 : -1)
       else if (event.key === Qt.Key_Right) root.showNext(LayoutMirroring.enabled ? -1 : 1)
       else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) root.moveCursor(1)
       else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) root.moveCursor(-1)
       else if (event.key === Qt.Key_E) root.edit(id)
-      else if (event.key === Qt.Key_Delete) root.remove(id, root.notes)
-      else if (!root.notes && event.key === Qt.Key_Space) root.toggleDone(id)
-      else if (!root.notes && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) root.toggleTimer(id)
-      else if (!root.notes && event.key === Qt.Key_M) root.pick(id)
-      else if (!root.notes && event.key === Qt.Key_O) root.openTask(id)
-      else if (!root.notes && event.key === Qt.Key_S) root.openSubtasks(id)
+      else if (event.key === Qt.Key_Delete) root.remove(id, note)
+      else if (event.key === Qt.Key_Slash) searchField.start()
+      else if (!note && event.key === Qt.Key_Space) root.toggleDone(id)
+      else if (!note && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) root.toggleTimer(id)
+      else if (!note && event.key === Qt.Key_M) root.pick(id)
+      else if (!note && event.key === Qt.Key_O) root.openTask(id)
+      else if (!note && event.key === Qt.Key_S) root.openSubtasks(id)
       else event.accepted = false
     }
   }
@@ -515,11 +526,37 @@ Item {
     anchors.left: parent.left
     anchors.top: parent.top
     anchors.bottom: footer.top
-    width: Style.space(200)
+    width: Style.space(230)
+
+    Ui.TextField {
+      id: searchField
+      width: parent.width
+      foreground: root.fg
+      placeholderText: root.strings.t("search.placeholder")
+      onTextChanged: {
+        root.limit = root.page_
+        root.cursorId = ""
+        root.renaming = false
+        flick.contentY = 0
+      }
+      onActiveFocusChanged: if (activeFocus) root.cursorId = ""
+      onAccepted: root.moveCursor(1)
+      Keys.onDownPressed: root.moveCursor(1)
+      Keys.onEscapePressed: function(event) {
+        event.accepted = root.searching
+        text = ""
+        if (event.accepted) root.focusInput()
+      }
+      function start() {
+        forceActiveFocus()
+        selectAll()
+      }
+    }
 
     Flickable {
       id: sideFlick
       anchors.fill: parent
+      anchors.topMargin: searchField.height + Style.space(8)
       anchors.bottomMargin: bottomItems.height + Style.space(8)
       contentHeight: side.height
       clip: true
@@ -869,7 +906,8 @@ Item {
       anchors.top: broken.bottom
       anchors.topMargin: Style.space(12)
       width: parent.width
-      height: Math.min(input.implicitHeight, Style.space(110))
+      visible: !root.searching
+      height: visible ? Math.min(input.implicitHeight, Style.space(110)) : 0
       radius: Style.cornerRadius
       color: Util.alpha(root.pageTint, input.activeFocus ? 0.12 : 0.07)
       clip: true
@@ -921,7 +959,7 @@ Item {
     // on more than one line when they need it.
     Flow {
       id: tabs
-      visible: !root.notes
+      visible: !root.notes && !root.searching
       anchors.top: inputBox.bottom
       anchors.topMargin: visible ? Style.space(8) : 0
       width: parent.width
@@ -983,6 +1021,26 @@ Item {
         width: flick.width
         spacing: Style.space(2)
 
+        // Groups found by name.
+        Flow {
+          visible: root.found.groups.length > 0
+          width: list.width
+          spacing: Style.space(4)
+          bottomPadding: Style.space(6)
+
+          Repeater {
+            model: root.found.groups
+
+            Ui.Button {
+              required property var modelData
+              text: Model.clean(modelData.name, 60)
+              bordered: true
+              foreground: root.tint(modelData.id)
+              onClicked: root.go(modelData.id)
+            }
+          }
+        }
+
         Repeater {
           model: root.sections
 
@@ -994,7 +1052,7 @@ Item {
             spacing: Style.space(2)
 
             Text {
-              visible: root.page === "all" && root.tasksData.groups.length > 0
+              visible: (root.page === "all" || root.searching) && root.tasksData.groups.length > 0
               leftPadding: Style.space(10)
               topPadding: section.index > 0 ? Style.space(14) : Style.space(6)
               bottomPadding: Style.space(4)
@@ -1021,6 +1079,19 @@ Item {
           }
         }
 
+        Text {
+          visible: root.found.notes.length > 0
+          leftPadding: Style.space(10)
+          topPadding: Style.space(14)
+          bottomPadding: Style.space(4)
+          textFormat: Text.PlainText
+          text: root.strings.t("view.notes")
+          color: Util.alpha(root.fg, 0.7)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          font.bold: true
+        }
+
         Repeater {
           model: root.shownNotes
 
@@ -1042,12 +1113,13 @@ Item {
         }
 
         Text {
-          visible: root.notes ? root.tasksData.notes.length === 0 : root.sections.every(function(s) { return s.tasks.length === 0 })
+          visible: root.searching ? root.found.groups.length + root.found.sections.length + root.found.notes.length === 0
+            : root.notes ? root.tasksData.notes.length === 0 : root.sections.every(function(s) { return s.tasks.length === 0 })
           width: parent.width
           padding: Style.space(10)
           wrapMode: Text.Wrap
           textFormat: Text.PlainText
-          text: root.strings.t(root.notes ? "empty.notes" : "empty." + root.tab.status)
+          text: root.strings.t(root.searching ? "search.none" : root.notes ? "empty.notes" : "empty." + root.tab.status)
           color: Util.alpha(root.fg, 0.6)
           font.family: Style.font.family
           font.pixelSize: Style.font.body

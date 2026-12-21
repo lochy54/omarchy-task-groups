@@ -31,13 +31,13 @@ Rectangle {
   readonly property bool moving: fromJira && view.jira !== null && view.jira.moving(item.id)
   readonly property var change: fromJira ? view.changeOf(item.id) : null
   // The task's status in Jira, where the tab doesn't already say it.
-  readonly property string step: fromJira && view.page === "all" ? item.jira.step : ""
+  readonly property string step: fromJira && (view.page === "all" || view.searching) ? item.jira.step : ""
   // Being made in Jira, or why it wasn't.
   readonly property var create: !note && item.create ? item.create : null
   // The task a subtask is in: this row is set in under it when it's right above,
   // and names it anywhere else but on its own page.
   readonly property var parentTask: note ? null : Model.parentOf(view.tasksData, item)
-  readonly property bool nested: parentTask !== null && Model.under(view.tasksData, view.page, view.tabList, item)
+  readonly property bool nested: parentTask !== null && !view.searching && Model.under(view.tasksData, view.page, view.tabList, item)
   readonly property bool named: parentTask !== null && !nested && view.page !== parentTask.id && !editing
   readonly property real inset: nested ? Style.space(24) : 0
   readonly property var held: note || parentTask ? null : Model.tally(view.tasksData, item.id)
@@ -158,6 +158,7 @@ Rectangle {
     Text {
       id: heldMark
       visible: root.held !== null && root.held.total > 0 && !root.editing
+      opacity: root.hot ? 0 : 1    // its actions go over it
       anchors.right: stepText.visible ? stepText.left : (queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right))
       anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
@@ -179,6 +180,7 @@ Rectangle {
     Text {
       id: stepText
       visible: root.step !== "" && !root.editing
+      opacity: root.hot ? 0 : 1    // its actions go over it
       anchors.right: queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right)
       anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter

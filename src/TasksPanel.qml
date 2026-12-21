@@ -32,8 +32,8 @@ Item {
     bar: root.bar
     open: root.opened
     focusTarget: view.input
-    contentWidth: popup.fittedContentWidth(Style.space(680))
-    contentHeight: popup.fittedContentHeight(Style.space(460))
+    contentWidth: popup.fittedContentWidth(Style.space(840))
+    contentHeight: popup.fittedContentHeight(Style.space(600))
 
     TasksView {
       id: view

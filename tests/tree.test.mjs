@@ -277,3 +277,25 @@ test("time put on a new subtask that a sync found first isn't lost", () => {
   assert.deepEqual([find(d, "m1").jira.key, find(d, "m1").unloggedSeconds, find(d, "m1").comment, d.jiraDrafts.length], ["PRJ-50", 30, "drew it", 0])
   assert.equal(find(d, "jira-50"), null)
 })
+
+test("search: tasks, subtasks, groups and notes, by words, key and without accents", () => {
+  let d = J.sync(trip(), [site], [header, logo], me, NOW)
+  d = M.addTask(M.addNote(d, "Perché l'hotel costa di più", "n1", NOW), "Città da vedere", "", "loose", NOW)
+  d = M.setStatus(d, "hotel", "done", NOW)
+  const hits = q => { const f = plain(M.search(d, q)); return [f.groups.map(g => g.name), f.sections.map(s => [s.name, ...s.tasks.map(t => t.title)]), f.notes.map(n => n.id)] }
+  assert.deepEqual(hits("HOTEL"), [[], [["Trip", "Hotel"]], ["n1"]])
+  assert.deepEqual(hits("citta vedere"), [[], [["", "Città da vedere"]], []])
+  assert.deepEqual(hits("vedere mare"), [[], [], []])
+  assert.deepEqual(hits("perche"), [[], [], ["n1"]])
+  assert.deepEqual(hits("prj-12"), [[], [["Website", "Logo"]], []])
+  assert.deepEqual(hits("prj-1"), [["Website"], [["Website", "Logo", "Header"]], []])
+  assert.deepEqual(hits("trip"), [["Trip"], [], []])
+  assert.deepEqual(hits("  "), [[], [], []])
+  // What's still to do comes first.
+  d = M.setStatus(M.addTask(M.addTask(d, "Pack one", "g1", "p1", NOW), "Pack two", "g1", "p2", NOW), "p2", "done", NOW)
+  assert.deepEqual(hits("pack")[1], [["Trip", "Pack one", "Pack two"]])
+  // Somebody else's task isn't one of the user's.
+  const shop = issue(2, "Shop", 1, null, theirs), cart = issue(21, "Cart", 0, shop, theirs)
+  d = sync(M.empty(), [], [issue(22, "Icon", -1, cart)], [cart])
+  assert.deepEqual(hits("cart"), [[], [], []])
+})

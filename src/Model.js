@@ -875,6 +875,28 @@ function sections(data, view, status, tabs) {
     .filter(function(s) { return s.tasks.length > 0 })
 }
 
+// Letters only: no capitals, no accents.
+function plainText(text) { return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() }
+
+// What has every word of the query, in its text or its Jira key: groups, tasks
+// by group with the finished ones last, and notes.
+function search(data, query) {
+  var words = plainText(query).split(/\s+/).filter(function(w) { return w !== "" })
+  function fits(text, jira) {
+    text = plainText(text + (jira ? " " + jira.key : ""))
+    return words.length > 0 && words.every(function(w) { return text.indexOf(w) >= 0 })
+  }
+  var tasks = data.tasks.filter(function(t) { return !holder(t) && fits(t.title, t.jira) })
+  tasks = tasks.filter(function(t) { return t.status !== "done" }).concat(tasks.filter(function(t) { return t.status === "done" }))
+  return {
+    groups: data.groups.filter(function(g) { return fits(g.name, g.jira) }),
+    sections: data.groups.concat([{ id: "", name: "" }]).map(function(g) {
+      return { id: g.id || "none", name: g.name, tasks: tasks.filter(function(t) { return t.groupId === g.id }) }
+    }).filter(function(s) { return s.tasks.length > 0 }),
+    notes: data.notes.filter(function(n) { return fits(n.text) })
+  }
+}
+
 // The first `limit` tasks across sections, and how many more there are. Every
 // row shown is a live item, so a long list is shown a page at a time.
 function capSections(sections, limit) {
