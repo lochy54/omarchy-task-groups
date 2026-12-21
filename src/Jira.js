@@ -129,13 +129,23 @@ function sameSource(known, account) {
   return !!known && known.accountId === account.accountId && (known.site === account.site || !known.site)
 }
 
+// Takes Jira tasks out, keeping their time and comments not sent yet.
+function takeOut(d, goes, nowMs) {
+  d.tasks.forEach(function(t) {
+    if (!goes(t)) return
+    if (t.timer.isRunning) Model.stop(d, t, nowMs)
+    Model.keepDrafts(d, t, nowMs)
+  })
+  d.tasks = d.tasks.filter(function(t) { return !goes(t) })
+}
+
 // Drops these groups and the Jira tasks in them. Tasks added there by hand are
 // the user's own, so they stay, outside any group, with the seconds and the
 // comment that couldn't be queued. Timers stop first, while their time still
 // has an issue to go to.
 function dropGroups(d, gone, nowMs) {
   d.tasks.forEach(function(t) { if (gone[t.groupId] && t.timer.isRunning) Model.stop(d, t, nowMs) })
-  d.tasks = d.tasks.filter(function(t) { return !(gone[t.groupId] && t.jira) })
+  takeOut(d, function(t) { return gone[t.groupId] && !!t.jira }, nowMs)
   d.tasks.forEach(function(t) {
     if (!gone[t.groupId]) return
     t.groupId = ""
@@ -151,7 +161,7 @@ function forget(data, nowMs) {
   var all = {}
   d.groups.forEach(function(g) { if (g.jira) all[g.id] = true })
   dropGroups(d, all, nowMs)
-  d.tasks = d.tasks.filter(function(t) { return !t.jira })
+  takeOut(d, function(t) { return !!t.jira }, nowMs)
   d.jiraAccount = null
   d.jiraHidden = 0
   return Model.tidy(d)
@@ -173,7 +183,7 @@ function sync(data, epics, tasks, account, nowMs, options) {
     var old = {}
     d.groups.forEach(function(g) { if (g.jira) old[g.id] = true })
     dropGroups(d, old, nowMs)
-    d.tasks = d.tasks.filter(function(t) { return !t.jira })
+    takeOut(d, function(t) { return !!t.jira }, nowMs)
   }
   d.jiraAccount = { accountId: account.accountId, displayName: Model.clean(account.displayName, 100), site: account.site }
 
@@ -283,27 +293,46 @@ function sync(data, epics, tasks, account, nowMs, options) {
     }
     present[task.id] = true
     hereOf[String(t.id)] = task.id
-    if (f.holder && task.timer.isRunning) Model.stop(d, task, nowMs)
-    if (f.holder) task.jira.holder = true
-    else delete task.jira.holder
+    if (!f.holder) delete task.jira.holder
+    else if (!Model.holder(task)) {
+      // No longer the user's: what they still had to send leaves with it.
+      if (task.timer.isRunning) Model.stop(d, task, nowMs)
+      Model.keepDrafts(d, task, nowMs)
+      Model.clearDrafts(task)
+      task.jira.holder = true
+    }
     delete task.jira.since
     task.title = Model.clean(t.fields.summary, Model.MAX_TEXT) || t.key
     task.groupId = groupIdFor(f.epicId)
     Model.withParent(task, hereOf[f.parentId])
+    // An issue moved to another project has another key: drafts follow.
+    ;[task].concat(Model.childrenOf(d, task.id)).forEach(function(x) {
+      if (x.draftOf && x.draftOf.issueKey === task.jira.key) x.draftOf.issueKey = t.key
+    })
     task.jira.key = t.key
+    if (!f.holder) Model.regainDraft(d, task)
     setStep(d, task, { name: stepName(t.fields), status: statusOf(t.fields) }, nowMs)
   })
 
   // Jira tasks no longer in the search: unassigned, or closed long ago.
   if (complete) {
-    var left = function(t) { return t.jira && !present[t.id] && !Create.fresh(t.jira, nowMs) }
+    var left = function(t) { return !!t.jira && !present[t.id] && !Create.fresh(t.jira, nowMs) }
+    // Time on a subtask kept here is logged on its task, while it's there.
     d.tasks.forEach(function(t) {
       var parent = Model.parentOf(d, t)
-      if (t.timer.isRunning && (left(t) || (parent && left(parent)))) Model.stop(d, t, nowMs)
+      if (t.timer.isRunning && parent && left(parent)) Model.stop(d, t, nowMs)
     })
-    d.tasks = d.tasks.filter(function(t) { return !left(t) })
+    takeOut(d, left, nowMs)
   }
+  Model.queueDrafts(d, account, nowMs)
   return Model.tidy(d)
+}
+
+// Discards a draft kept for a task no longer here.
+function dropDraft(data, id) {
+  var d = Model.copy(data)
+  d.jiraDrafts = Model.without(d.jiraDrafts, id)
+  return d
 }
 
 // ---- status changes, made in Jira first

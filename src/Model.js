@@ -21,6 +21,7 @@ var MAX_DETAIL = 300   // of what Jira says about a task it refused
 var FILL_KEY = /^[A-Za-z][A-Za-z0-9_]{0,60}$/
 var FILL_VALUE = /^[A-Za-z0-9_:.-]{1,128}$/
 var MAX_HELD = 10      // drafts for other issues kept on a task
+var MAX_DRAFTS = 500   // drafts of Jira tasks no longer here
 
 function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
@@ -28,7 +29,7 @@ function newId() {
 
 // Every field parse() fills in, so new data reads back exactly as it was.
 function empty() {
-  return { version: 1, groups: [], tasks: [], notes: [], pendingWorklogs: [], jiraAccount: null, jiraHidden: 0, jiraQueueFull: false }
+  return { version: 1, groups: [], tasks: [], notes: [], pendingWorklogs: [], jiraDrafts: [], jiraAccount: null, jiraHidden: 0, jiraQueueFull: false }
 }
 
 function clean(text, max) { return String(text === undefined || text === null ? "" : text).trim().slice(0, max) }
@@ -66,7 +67,7 @@ function parse(text) {
   var raw
   try { raw = JSON.parse(text) } catch (e) { return null }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
-  var keys = ["groups", "tasks", "notes", "pendingWorklogs"]
+  var keys = ["groups", "tasks", "notes", "pendingWorklogs", "jiraDrafts"]
   for (var k = 0; k < keys.length; k++)
     if (raw[keys[k]] !== undefined && !Array.isArray(raw[keys[k]])) return null
 
@@ -120,6 +121,11 @@ function parse(text) {
     if (typeof w.taskId === "string" && w.taskId) entry.taskId = cleanId(w.taskId)
     return entry
   })
+  data.jiraDrafts = unique(data.jiraDrafts, function(k) { return JIRA_KEY.test(k.issueKey) }).map(function(k) {
+    return Object.assign({ id: cleanId(k.id) }, cleanOrigin(k, null), {
+      seconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(k.seconds)) || 0)), comment: cleanLine(k.comment, MAX_COMMENT), at: cleanTime(k.at)
+    })
+  }).filter(function(k) { return k.seconds > 0 || k.comment })
   var account = data.jiraAccount
   data.jiraAccount = account && typeof account === "object" && cleanAccountId(account.accountId)
     ? { accountId: account.accountId, displayName: clean(account.displayName, 100), site: cleanSite(account.site) } : null
@@ -273,6 +279,7 @@ function serialize(data) { return JSON.stringify(data, null, 2) + "\n" }
 // Whether data is within the record limits a file may hold.
 function fits(data) {
   return data.groups.length <= MAX_GROUPS && data.tasks.length <= MAX_TASKS && data.notes.length <= MAX_NOTES
+    && data.jiraDrafts.length <= MAX_DRAFTS
 }
 
 // Whether data may be written: within the record limits, and its file within
@@ -341,6 +348,7 @@ function merge(base, local, remote) {
   result.tasks = mergeEntities(base.tasks, local.tasks, remote.tasks)
   result.notes = mergeEntities(base.notes, local.notes, remote.notes)
   result.pendingWorklogs = mergeEntities(base.pendingWorklogs, local.pendingWorklogs, remote.pendingWorklogs)
+  result.jiraDrafts = mergeEntities(base.jiraDrafts, local.jiraDrafts, remote.jiraDrafts)
 
   // Each side may have started a timer: the later start wins.
   var running = result.tasks.filter(function(t) { return t.timer.isRunning })
@@ -567,6 +575,7 @@ function settle(data, task) {
   var back = held.filter(function(h) { return sameOrigin(h, here) })[0]
   held = held.filter(function(h) { return h !== back })
   setDraft(task, here, back ? back.seconds : 0, back ? back.comment : "")
+  held.slice(0, -MAX_HELD).forEach(function(h) { keepDraft(data, h, null) })
   if (held.length > 0) task.held = held.slice(-MAX_HELD)
   else delete task.held
 }
@@ -576,6 +585,67 @@ function setDraft(task, origin, seconds, comment) {
   task.comment = comment || ""
   if (hasDraft(task)) task.draftOf = origin
   else delete task.draftOf
+}
+
+// ---- drafts of Jira tasks no longer here, in data.jiraDrafts: one for each
+// issue, on its site and account, until the issue is back or the user discards
+// it.
+
+// Keeps a draft: { site, accountId, issueKey, seconds, comment }. Two different
+// comments stay apart. Past the limit, the oldest with only seconds goes.
+function keepDraft(d, draft, nowMs) {
+  if (!d.jiraDrafts) d.jiraDrafts = []
+  var known = d.jiraDrafts.filter(function(k) {
+    return sameOrigin(k, draft) && (!k.comment || !draft.comment || k.comment === draft.comment)
+  })[0]
+  if (!known) {
+    known = { id: newId(), site: draft.site, accountId: draft.accountId, issueKey: draft.issueKey, seconds: 0, comment: "", at: null }
+    d.jiraDrafts.push(known)
+  }
+  known.seconds = Math.min(MAX_SECONDS, known.seconds + draft.seconds)
+  known.comment = known.comment || draft.comment
+  if (nowMs !== null) known.at = new Date(nowMs).toISOString()
+  while (d.jiraDrafts.length > MAX_DRAFTS) {
+    var least = d.jiraDrafts.filter(function(k) { return !k.comment && k.seconds < 60 })[0]
+    if (!least) return
+    d.jiraDrafts = without(d.jiraDrafts, least.id)
+  }
+}
+
+// Keeps every draft of a Jira task about to go.
+function keepDrafts(d, task, nowMs) {
+  if (hasDraft(task)) keepDraft(d, Object.assign({}, task.draftOf || originOf(d, task), { seconds: task.unloggedSeconds, comment: task.comment }), nowMs)
+  ;(task.held || []).forEach(function(h) { if (h.issueKey) keepDraft(d, h, nowMs) })
+}
+
+function clearDrafts(task) {
+  setDraft(task, null, 0, "")
+  delete task.held
+}
+
+// Gives a Jira task that's here the draft kept for its issue.
+function regainDraft(d, task) {
+  var here = originOf(d, task)
+  var back = hasDraft(task) ? null : (d.jiraDrafts || []).filter(function(k) { return sameOrigin(k, here) })[0]
+  if (!back) return
+  d.jiraDrafts = without(d.jiraDrafts, back.id)
+  setDraft(task, here, back.seconds, back.comment)
+}
+
+// Whole minutes kept because the queue was full go in it once it has room.
+function queueDrafts(d, account, nowMs) {
+  ;(d.jiraDrafts || []).forEach(function(k) {
+    if (k.seconds < 60 || k.site !== account.site || k.accountId !== account.accountId || d.pendingWorklogs.length >= MAX_WORKLOGS) return
+    var started = new Date((k.at ? Date.parse(k.at) : nowMs) - k.seconds * 1000).toISOString()
+    var seconds = Math.floor(k.seconds / 60) * 60
+    d.pendingWorklogs.push({
+      id: k.issueKey + "@" + started, issueKey: k.issueKey, started: started, seconds: seconds,
+      attempts: 0, sendingSince: null, problem: "", site: k.site, accountId: k.accountId, comment: k.comment
+    })
+    k.seconds -= seconds
+    k.comment = ""
+  })
+  d.jiraDrafts = (d.jiraDrafts || []).filter(function(k) { return k.seconds > 0 || k.comment })
 }
 
 // Stops a task's timer. With data, a session on a Jira-linked task is queued

@@ -149,6 +149,14 @@ test("a subtask shows even when its task and epic are somebody else's", () => {
   mine = sync(M.toggleTimer(mine, "jira-21", NOW), [], [icon], [cart], NOW + 2 * MIN)
   assert.deepEqual(names(M.inView(mine, "all")), ["Icon"])
   assert.deepEqual(logged(mine), [["PRJ-21", 120, ""]])
+  // Seconds and a comment too little to send are kept until it's back.
+  mine = M.setComment(M.toggleTimer(sync(d, [], [icon, issue(21, "Cart", 0, shop)]), "jira-21", NOW), "jira-21", "asked")
+  mine = sync(mine, [], [icon], [cart], NOW + 40000)
+  assert.deepEqual(plain(mine.jiraDrafts).map(k => [k.issueKey, k.seconds, k.comment]), [["PRJ-21", 40, "asked"]])
+  roundTrips(mine)
+  assert.ok(M.same(sync(mine, [], [icon], [cart], NOW + 40000), mine))
+  mine = sync(mine, [], [icon, issue(21, "Cart", 0, shop)], [], NOW + MIN)
+  assert.deepEqual([find(mine, "jira-21").unloggedSeconds, find(mine, "jira-21").comment, mine.jiraDrafts.length], [40, "asked", 0])
   // Without its subtask, neither is there.
   assert.deepEqual([sync(d, [], []).groups.length, sync(d, [], []).tasks.length], [0, 0])
 })
@@ -244,4 +252,13 @@ test("what a subtask is made as, and where", () => {
   assert.deepEqual(plain(C.placeOf(d, find(d, "m2"))), { kind: "task", parent: "PRJ-1" })
   d = C.refused(d, "m1", "type", "")
   assert.equal(find(M.parse(M.serialize(d)), "m1").create.problem, "type")
+})
+
+test("time put on a new subtask that a sync found first isn't lost", () => {
+  let d = C.claimed(added(), "m1", NOW)
+  d = sync(d, [site], [header, issue(50, "Menu", -1, header)])
+  d = M.setComment(M.toggleTimer(d, "jira-50", NOW), "jira-50", "drew it")
+  d = C.made(d, "m1", { id: "50", key: "PRJ-50" }, me, NOW + 30000)
+  assert.deepEqual([find(d, "m1").jira.key, find(d, "m1").unloggedSeconds, find(d, "m1").comment, d.jiraDrafts.length], ["PRJ-50", 30, "drew it", 0])
+  assert.equal(find(d, "jira-50"), null)
 })

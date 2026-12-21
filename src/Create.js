@@ -103,9 +103,12 @@ function made(data, id, issue, account, nowMs) {
     d.tasks = d.tasks.filter(function(x) {
       if (!x.jira || x.jira.id !== String(issue.id)) return true
       Model.childrenOf(d, x.id).forEach(function(k) { k.parentId = id })
+      Model.stop(d, x, nowMs)
+      Model.keepDrafts(d, x, nowMs)
       return false
     })
     link(d, t, issue, nowMs)
+    Model.regainDraft(d, t)
   })
 }
 

@@ -568,3 +568,94 @@ test("merge keeps both sides' queued worklogs", () => {
   const merged = M.merge(base, run(base, "PRJ-11"), run(base, "PRJ-12"))
   assert.deepEqual(plain(merged.pendingWorklogs).map(w => w.issueKey).sort(), ["PRJ-11", "PRJ-12"])
 })
+
+// ---- unsent time and comments of Jira tasks that leave the widget
+
+const other = { accountId: "acc-1", displayName: "Luca", site: "other.atlassian.net" }
+const kept = d => plain(d.jiraDrafts).map(k => [k.site, k.issueKey, k.seconds, k.comment])
+// A Jira task with 40 seconds and a comment that are too little to send yet.
+function shortSession() {
+  const e1 = epic(1, "Website")
+  let d = M.toggleTimer(J.sync(M.empty(), [e1], [task(11, "Header", "new", e1)], me, NOW), "jira-11", NOW)
+  return M.setComment(d, "jira-11", "called the client")
+}
+
+test("a Jira task that goes leaves its unsent seconds and comment, and gets them back", () => {
+  const e1 = epic(1, "Website"), found = [task(11, "Header", "new", e1)]
+  const ways = {
+    "no longer in the search": d => J.sync(d, [e1], [], me, NOW + 40000),
+    "its epic goes too": d => J.sync(d, [], [], me, NOW + 40000),
+    "disconnected": d => J.forget(d, NOW + 40000),
+    "another site": d => J.sync(d, [], [], other, NOW + 40000)
+  }
+  for (const [name, go] of Object.entries(ways)) {
+    let d = go(shortSession())
+    assert.equal(d.tasks.length, 0, name)
+    assert.deepEqual(kept(d), [[me.site, "PRJ-11", 40, "called the client"]], name)
+    assert.ok(M.same(M.parse(M.serialize(d)), d), name)
+    // The same key on another site or account is another issue.
+    const wrong = J.sync(d, [e1], found, other, NOW + 50000)
+    assert.deepEqual([wrong.tasks[0].comment, kept(wrong).length], ["", 1], name)
+    d = J.sync(d, [e1], found, me, NOW + 50000)
+    assert.deepEqual([d.tasks[0].unloggedSeconds, d.tasks[0].comment, kept(d)], [40, "called the client", []], name)
+    d = M.pauseTask(M.toggleTimer(d, "jira-11", NOW + 60000), "jira-11", NOW + 80000)
+    assert.deepEqual(logged(d), [[me.site, "PRJ-11", 60, "called the client"]], name)
+  }
+})
+
+test("an incomplete answer, or a task that stays, keeps nothing aside", () => {
+  const e1 = epic(1, "Website")
+  assert.deepEqual(kept(J.sync(shortSession(), [e1], [], me, NOW + 40000, { complete: false })), [])
+  assert.deepEqual(kept(J.sync(shortSession(), [e1], [task(11, "Header", "new", e1)], me, NOW + 40000)), [])
+})
+
+test("whole minutes a full queue left on a Jira task go out once there's room", () => {
+  let d = plain(shortSession())
+  for (let i = 0; i < M.MAX_WORKLOGS; i++) d.pendingWorklogs.push({ id: "w" + i, issueKey: "PRJ-9", started: "2026-12-19T09:00:00.000Z", seconds: 60, attempts: 0, sendingSince: null, problem: "", site: me.site, accountId: me.accountId, comment: "" })
+  d = J.sync(d, [], [], me, NOW + 150000)
+  assert.deepEqual(kept(d), [[me.site, "PRJ-11", 150, "called the client"]])
+  d = plain(d)
+  d.pendingWorklogs = []
+  // Not on another account.
+  assert.equal(J.sync(d, [], [], other, NOW + 200000).pendingWorklogs.length, 0)
+  d = J.sync(d, [], [], me, NOW + 200000)
+  assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.site, w.accountId, w.issueKey, w.seconds, w.comment, w.started]),
+    [[me.site, me.accountId, "PRJ-11", 120, "called the client", "2026-12-19T10:00:00.000Z"]])
+  assert.deepEqual(kept(d), [[me.site, "PRJ-11", 30, ""]])
+  assert.ok(M.same(M.parse(M.serialize(d)), d))
+})
+
+test("kept drafts: one an issue, discarded only by hand, and seconds alone go first when there are too many", () => {
+  let d = M.empty()
+  for (let i = 0; i < 3; i++) d = J.sync(shortSessionOn(d), [], [], me, NOW + 10000)
+  assert.deepEqual(kept(d), [[me.site, "PRJ-11", 30, "called the client"]])
+  assert.deepEqual(kept(J.dropDraft(d, d.jiraDrafts[0].id)), [])
+  d = plain(d)
+  const base = d.jiraDrafts[0]
+  for (let i = 0; i < M.MAX_DRAFTS; i++) d.jiraDrafts.push({ ...base, id: "k" + i, issueKey: "OLD-" + i, seconds: 5, comment: i === 0 ? "keep me" : "" })
+  d.jiraDrafts.pop()
+  d = J.sync({ ...plain(shortSession()), jiraDrafts: d.jiraDrafts.map(k => ({ ...k, issueKey: k.issueKey === "PRJ-11" ? "PRJ-12" : k.issueKey })) }, [], [], me, NOW + 40000)
+  assert.equal(d.jiraDrafts.length, M.MAX_DRAFTS)
+  assert.deepEqual(plain(d.jiraDrafts).map(k => k.issueKey).filter(k => /PRJ|OLD-[012]$/.test(k)), ["PRJ-12", "OLD-0", "OLD-2", "PRJ-11"])
+  assert.equal(M.fits({ ...plain(d), jiraDrafts: plain(d.jiraDrafts).concat(d.jiraDrafts) }), false)
+})
+// Another session on the task, unknown to what's kept.
+function shortSessionOn(d) {
+  return { ...plain(shortSession()), jiraDrafts: plain(d.jiraDrafts) }
+}
+
+test("a draft follows its issue to another key", () => {
+  const e1 = epic(1, "Website"), renamed = { ...task(11, "Header", "new", e1), key: "NEW-3" }
+  let d = J.sync(M.pauseTask(shortSession(), "jira-11", NOW + 40000), [e1], [renamed], me, NOW + 50000)
+  d = M.pauseTask(M.toggleTimer(d, "jira-11", NOW + 60000), "jira-11", NOW + 80000)
+  assert.deepEqual(logged(d), [[me.site, "NEW-3", 60, "called the client"]])
+})
+
+test("broken kept drafts are dropped, and two bars' are merged", () => {
+  const good = { id: "k1", site: me.site, accountId: me.accountId, issueKey: "PRJ-1", seconds: 5, comment: "a", at: "2026-12-19T10:00:00.000Z" }
+  const d = M.parse(JSON.stringify({ ...plain(M.empty()), jiraDrafts: [good, null, { ...good, id: "k2", issueKey: "no" }, { ...good, id: "k3", seconds: 0, comment: "" }, { ...good, id: "k4", at: "never" }] }))
+  assert.deepEqual(plain(d.jiraDrafts), [good, { ...good, id: "k4", at: null }])
+  assert.equal(M.parse(JSON.stringify({ jiraDrafts: {} })), null)
+  const base = { ...plain(M.empty()), jiraDrafts: [good] }
+  assert.deepEqual(plain(M.merge(base, M.empty(), { ...base, jiraDrafts: [good, { ...good, id: "k5" }] }).jiraDrafts).map(k => k.id), ["k5"])
+})
