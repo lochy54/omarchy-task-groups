@@ -17,7 +17,6 @@ var JIRA_ID = /^\d{1,20}$/
 var JIRA_SITE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/
 var MAX_STEPS = 30     // Jira statuses kept for an epic's group
 var MAX_COMMENT = 250
-var MIN_DRAFT = -3600  // the most time logged ahead that is remembered
 var MAX_DETAIL = 300   // of what Jira says about a task it refused
 var FILL_KEY = /^[A-Za-z][A-Za-z0-9_]{0,60}$/
 var FILL_VALUE = /^[A-Za-z0-9_:.-]{1,128}$/
@@ -97,7 +96,7 @@ function parse(text) {
       createdAt: cleanTime(t.createdAt),
       completedAt: status === "done" ? cleanTime(t.completedAt) : null,
       timeSpentSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.timeSpentSeconds)) || 0)),
-      unloggedSeconds: cleanDraft(t.unloggedSeconds),
+      unloggedSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.unloggedSeconds)) || 0)),
       comment: cleanLine(t.comment, MAX_COMMENT),
       timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
     }), cleanTaskJira(t.jira)), t.draftOf, t.held), epics[t.groupId] ? t.create : null)
@@ -136,8 +135,6 @@ function withJira(record, jira) {
   return record
 }
 
-function cleanDraft(seconds) { return Math.min(MAX_SECONDS, Math.max(MIN_DRAFT, Math.floor(Number(seconds)) || 0)) }
-
 // The issue a draft was made on. One that doesn't say (from 1.4.1 or older) is
 // a Jira task's own; any other matches no issue, and is never sent.
 function cleanOrigin(o, task) {
@@ -151,9 +148,9 @@ function cleanOrigin(o, task) {
 function withDrafts(task, draftOf, held) {
   held = (Array.isArray(held) ? held : []).filter(function(h) { return h && typeof h === "object" }).map(function(h) {
     return Object.assign(cleanOrigin(h, null), {
-      seconds: cleanDraft(h.seconds), comment: cleanLine(h.comment, MAX_COMMENT)
+      seconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(h.seconds)) || 0)), comment: cleanLine(h.comment, MAX_COMMENT)
     })
-  }).filter(function(h) { return h.seconds !== 0 || h.comment }).slice(-MAX_HELD)
+  }).filter(function(h) { return h.seconds > 0 || h.comment }).slice(-MAX_HELD)
   if (held.length > 0) task.held = held
   else delete task.held
   var origin = hasDraft(task) ? cleanOrigin(draftOf, task) : null
@@ -467,10 +464,9 @@ function issueUrl(data, key) {
   return site && JIRA_KEY.test(key) ? "https://" + site + "/browse/" + key : ""
 }
 
-// A task's draft is what the next worklog has to make up for: a comment, and
-// seconds not logged yet, or less than none when a worklog was rounded up. It
+// A task's draft is what isn't queued yet: leftover seconds and a comment. It
 // belongs to the issue it was made on, on one site and account.
-function hasDraft(task) { return (task.unloggedSeconds || 0) !== 0 || !!task.comment }
+function hasDraft(task) { return task.unloggedSeconds > 0 || !!task.comment }
 
 function originOf(data, task) {
   var key = worklogTarget(data, task), account = data.jiraAccount
@@ -499,14 +495,16 @@ function settle(data, task) {
 }
 
 function setDraft(task, origin, seconds, comment) {
-  task.unloggedSeconds = cleanDraft(seconds)
+  task.unloggedSeconds = seconds
   task.comment = comment || ""
   if (hasDraft(task)) task.draftOf = origin
   else delete task.draftOf
 }
 
 // Stops a task's timer. With data, a session on a Jira-linked task is queued
-// as a worklog.
+// as a worklog in whole minutes; the seconds left over wait in
+// unloggedSeconds for the next session. The worklog keeps the site and the
+// account the issue came from, and is only ever sent there.
 function stop(data, task, nowMs) {
   var running = task.timer && task.timer.isRunning
   var started = running ? task.timer.lastStartedAt : null
@@ -514,29 +512,14 @@ function stop(data, task, nowMs) {
   task.timeSpentSeconds = Math.min(MAX_SECONDS, spent(task, nowMs))
   task.timer = { isRunning: false, lastStartedAt: null }
   if (!data || !running) return
-  if (!worklogTarget(data, task)) return
+  var issueKey = worklogTarget(data, task)
+  if (!issueKey) return
   settle(data, task)
-  log(data, task, task.timeSpentSeconds - before + (task.unloggedSeconds || 0), started)
-}
-
-// Queues what a stopped task still has to log, once it can be.
-function flush(data, task, nowMs) {
-  if (task.timer.isRunning || !hasDraft(task) && !task.held || !worklogTarget(data, task)) return
-  settle(data, task)
-  if (task.unloggedSeconds > 0) log(data, task, task.unloggedSeconds, new Date(nowMs - task.unloggedSeconds * 1000).toISOString())
-}
-
-// Jira takes whole minutes, one at least, so a worklog is rounded up and the
-// next ones make up for it, which keeps the total right. Only a session that
-// fits in the minute already logged adds none, unless there's a comment. The worklog
-// keeps the site and the account the issue came from, and is only sent there.
-function log(data, task, total, started) {
   var origin = originOf(data, task)
-  var issueKey = origin.issueKey
-  total = Math.min(MAX_SECONDS, total)
-  if (total <= 0 && !task.comment) return setDraft(task, origin, total, "")
-  var seconds = Math.max(1, Math.ceil(total / 60)) * 60
+  var total = Math.min(MAX_SECONDS, task.timeSpentSeconds - before + (task.unloggedSeconds || 0))
+  var seconds = Math.floor(total / 60) * 60
   if (!data.pendingWorklogs) data.pendingWorklogs = []
+  if (seconds < 60) return setDraft(task, origin, total, task.comment)
   if (data.pendingWorklogs.length >= MAX_WORKLOGS) {
     data.jiraQueueFull = true
     return setDraft(task, origin, total, task.comment)

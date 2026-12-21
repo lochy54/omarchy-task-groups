@@ -22,7 +22,8 @@
 //               request got no answer, and its time goes on it
 //   jira-epic   an epic made from the form, for somebody else, stays and takes
 //               a task
-//   jira-now    a stopped timer's time is in Jira at once, however short
+//   jira-now    whole minutes are in Jira as soon as the timer stops; less than one
+//               waits for the next session
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -392,6 +393,7 @@ ShellRoot {
   }
 
   // ---- jira-now: nothing but the timer is touched after the first sync.
+  // 90 s send a minute, 20 more send nothing, and 20 more make up a second one.
   property int nowStep: 0
   Timer {
     interval: 1500
@@ -400,18 +402,20 @@ ShellRoot {
     onTriggered: {
       shell.nowStep++
       var at = shell.sessionStart + shell.nowStep * 600000
-      if (shell.nowStep === 1) a.applySettings(shell.jiraSettings)
-      else if (shell.nowStep === 2 || shell.nowStep === 3) {
-        shell.seen.before = shell.fakeRequests("POST post").length
+      if (shell.nowStep === 1) return a.applySettings(shell.jiraSettings)
+      var posts = shell.fakeRequests("POST post")
+      if (shell.nowStep > 2) shell.seen["after" + (shell.nowStep - 2)] = posts.length
+      if (shell.nowStep < 5) {
         a.apply(Model.toggleTimer(a.data_, "jira-11", at))
-        a.apply(Model.pauseTask(a.data_, "jira-11", at + 28000 * (shell.nowStep - 1)))
-      } else if (shell.nowStep === 4) {
-        stop()
-        var posts = shell.fakeRequests("POST post")
-        var good = shell.seen.before === 1 && posts.length === 2 && posts[0].indexOf('"timeSpentSeconds":60') > 0 && posts[1].indexOf('"timeSpentSeconds":60') > 0
-          && a.data_.pendingWorklogs.length === 0
-        shell.finish(good, ["after the first stop=" + shell.seen.before + " after the second=" + posts.length + " queue=" + a.data_.pendingWorklogs.length])
+        a.apply(Model.pauseTask(a.data_, "jira-11", at + (shell.nowStep === 2 ? 90000 : 20000)))
+        return
       }
+      stop()
+      var counts = [shell.seen.after1, shell.seen.after2, shell.seen.after3].join(" ")
+      var minutes = posts.every(function(p) { return p.indexOf('"timeSpentSeconds":60') > 0 })
+      var left = Model.find(a.data_.tasks, "jira-11").unloggedSeconds
+      shell.finish(counts === "1 1 2" && minutes && left === 10 && a.data_.pendingWorklogs.length === 0,
+        ["posts after each stop=" + counts + " minutes=" + minutes + " left=" + left + " queue=" + a.data_.pendingWorklogs.length])
     }
   }
 

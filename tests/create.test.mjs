@@ -119,7 +119,6 @@ test("an epic made here stays, whoever has it", () => {
 test("a comment typed while the task waits goes with it, and nowhere else", () => {
   let d = M.setComment(M.toggleTimer(added(), "m1", NOW), "m1", "called")
   d = C.made(M.pauseTask(d, "m1", NOW + 30000), "m1", { id: "50", key: "PRJ-50" }, me, NOW + 31000)
-  // The 30 s rounded up are the new issue's to even out.
   d = M.pauseTask(M.toggleTimer(d, "m1", NOW + 40000), "m1", NOW + 70000)
   assert.deepEqual(plain(d.pendingWorklogs).map(w => [w.issueKey, w.seconds, w.comment]), [["PRJ-50", 60, "called"]])
   // Moved to another epic while waiting: that time and comment stay with the first.

@@ -252,7 +252,6 @@ function sync(data, epics, tasks, account, nowMs, options) {
     d.tasks.forEach(function(t) { if (left(t) && t.timer.isRunning) Model.stop(d, t, nowMs) })
     d.tasks = d.tasks.filter(function(t) { return !left(t) })
   }
-  d.tasks.forEach(function(t) { Model.flush(d, t, nowMs) })
   return d
 }
 
