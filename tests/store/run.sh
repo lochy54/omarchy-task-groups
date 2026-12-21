@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
@@ -27,6 +27,11 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
       printf '%s\n' 200 '{"issues":[{"id":"70","key":"PRJ-70","fields":{},"properties":{"task-groups":{"id":"m1"}}}],"isLast":true}' > "$fake/made"
     fi
     [ "$scenario" = jira-epic ] && printf '%s\n' 201 '{"id":"71","key":"PRJ-71"}' > "$fake/create.2"
+    # Whether the first worklog arrived can't be read.
+    if [ "$scenario" = jira-odd ]; then
+      echo TIMEOUT > "$fake/post.1"
+      printf '%s\n' 200 'not what Jira sends' > "$fake/get"
+    fi
     # A subtask of the user's, in somebody else's task and epic.
     if [ "$scenario" = jira-tree ]; then
       theirs='"assignee":{"accountId":"acc-9"},"status":{"name":"Da fare","statusCategory":{"key":"new"}}'

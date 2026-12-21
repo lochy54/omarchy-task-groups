@@ -220,8 +220,9 @@ Item {
       var place = Create.placeOf(store.data_, task)
       var project = Jira.project(place.parent)
       function refuse(why, detail) {
-        store.apply(Create.refused(store.data_, task.id, why, detail))
-        next(count + 1)
+        if (store.apply(Create.refused(store.data_, task.id, why, detail))) return next(count + 1)
+        jira.hold()
+        done()
       }
       function failed(reply) {
         var why = trouble(reply)
@@ -235,7 +236,10 @@ Item {
         if (meta.blocked.length > 0) return refuse("rejected", meta.blocked.join(", "))
         if (missing.length > 0) return refuse("fields", "")
         var look = task.create.attempts > 0
-        if (!store.apply(Create.claimed(store.data_, task.id, Date.now()))) return done()
+        if (!store.apply(Create.claimed(store.data_, task.id, Date.now()))) {
+          jira.hold()
+          return done()
+        }
         make(meta, { id: task.id, project: project, summary: task.title, parent: place.parent, assignee: jira.account.accountId, values: values }, look, function(issue, reply) {
           if (!issue) return failed(reply)
           store.apply(Create.made(store.data_, task.id, issue, jira.account || { site: jira.run.site, accountId: task.create.accountId }, Date.now()))

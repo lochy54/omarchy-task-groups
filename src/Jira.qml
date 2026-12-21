@@ -28,6 +28,7 @@ Item {
   property double lastSync: 0
   property double pauseUntil: 0      // backing off after 429 or 5xx
   property int failures: 0
+  property double heldUntil: 0       // nothing is sent until then: see hold()
   property var account: null
   property string tokenStamp: ""     // the token file's mtime and size, last seen
   property string settingsSeen: ""
@@ -87,6 +88,7 @@ Item {
     problem = ""
     pauseUntil = 0
     failures = 0
+    heldUntil = 0
   }
 
   // Replaces the token file, readable by the user alone from the start. The
@@ -193,9 +195,14 @@ Item {
   // Whether a task or a worklog can go now.
   function toSend() {
     var now = Date.now()
-    return account !== null && now >= pauseUntil
+    return account !== null && tokenState === "" && now >= pauseUntil && now >= heldUntil
       && (Create.nextToCreate(store.data_, now, account) !== null || Jira.nextToSend(store.data_, now, account) !== null)
   }
+
+  // What's about to be sent is noted in the data first. If that can't be
+  // written (the file is full), nothing goes out, and asking again at once
+  // would never end: the next syncs try again.
+  function hold() { heldUntil = Date.now() + 30000 }
 
   // Each stopped timer and new task goes to Jira right away, not at the next
   // sync. While a round is on, finish() looks for them.
@@ -328,7 +335,10 @@ Item {
     // An earlier try may have reached Jira without our hearing back: look
     // before posting again, so no time is ever logged twice.
     var unsure = Jira.uncertain(entry, Date.now())
-    if (!store.apply(Jira.claim(store.data_, entry.id, Date.now()))) return finish()
+    if (!store.apply(Jira.claim(store.data_, entry.id, Date.now()))) {
+      hold()
+      return finish()
+    }
     if (!unsure) return post(entry, count)
     var at = Date.parse(entry.started)
     read("GET", "/rest/api/3/issue/" + entry.issueKey + "/worklog?startedAfter=" + (at - 60000)
@@ -398,7 +408,8 @@ Item {
     // Atlassian asks for a CAPTCHA after repeated failed logins, which stops
     // the API until you sign in on the web: wait for a new token or settings.
     if (problem === "auth") pauseUntil = Date.now() + 3600 * 1000
-    else if (problem === "rate" || problem === "server" || problem === "network" || problem === "site") {
+    // An answer that makes no sense, or too much of it, needs a wait as well.
+    else if (problem !== "rejected" && problem !== "setup") {
       failures++
       var wait = reply.retryAfter > 0 ? reply.retryAfter : Math.min(600, 30 * Math.pow(2, failures - 1))
       pauseUntil = Date.now() + (wait + Math.random() * 5) * 1000

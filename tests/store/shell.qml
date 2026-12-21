@@ -26,6 +26,9 @@
 //               waits for the next session
 //   jira-tree   a subtask in somebody else's task shows under it; one added here is
 //               made in its task, with its own time
+//   jira-full   a file with no room left to note that a worklog is going out:
+//               it isn't sent, and nothing spins
+//   jira-odd    answers that make no sense are asked for again only after a wait
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -448,6 +451,41 @@ ShellRoot {
           && task.parentId === "jira-11" && !!task.jira && task.jira.key === "PRJ-70"
         shell.finish(good, ["tree=" + shell.seen.tree + " shown=" + shell.seen.shown + " asked=" + asked.length + " creates=" + creates.length
           + " worklogs=" + posts.length + " task=" + JSON.stringify(task.jira || task.create) + " in " + task.parentId])
+      }
+    }
+  }
+
+  // ---- jira-full, jira-odd
+  property int spinStep: 0
+  Timer {
+    interval: 1500
+    repeat: true
+    running: (shell.scenario === "jira-full" || shell.scenario === "jira-odd") && a.ready
+    onTriggered: {
+      shell.spinStep++
+      var full = shell.scenario === "jira-full"
+      if (shell.spinStep === 1) {
+        a.applySettings(shell.jiraSettings)
+      } else if (shell.spinStep === 2) {
+        a.jira.pauseUntil = full ? Date.now() + 3600000 : 0
+        var d = Model.toggleTimer(a.data_, "jira-11", shell.sessionStart)
+        d = Model.toggleTimer(d, "jira-11", shell.sessionStart + 120000)
+        // Notes up to 10 bytes short of the limit; "€" takes three.
+        function room() { return Model.MAX_BYTES - Model.byteLength(Model.serialize(d)) }
+        for (var i = 0; full && room() > 400; i++)
+          d.notes.push({ id: "n" + i, text: new Array(Math.min(2000, Math.floor((room() - 200) / 3)) + 1).join("€"), createdAt: null })
+        if (full) d.notes[d.notes.length - 1].text += new Array(room() - 10 + 1).join("x")
+        shell.seen.applied = a.apply(d)
+        shell.seen.room = Model.MAX_BYTES - Model.byteLength(Model.serialize(a.data_))
+      } else if (shell.spinStep === 3) {
+        a.jira.pauseUntil = 0
+        a.jira.sendNow()
+      } else if (shell.spinStep === 5) {
+        stop()
+        var posts = shell.fakeRequests("POST post").length, gets = shell.fakeRequests("GET get").length
+        var waiting = a.data_.pendingWorklogs.length === 1
+        var good = shell.seen.applied && waiting && !a.jira.busy && (full ? posts === 0 && shell.seen.room < 22 : posts === 1 && gets === 1)
+        shell.finish(good, ["applied=" + shell.seen.applied + " room=" + shell.seen.room + " posts=" + posts + " checks=" + gets + " waiting=" + waiting + " busy=" + a.jira.busy])
       }
     }
   }
