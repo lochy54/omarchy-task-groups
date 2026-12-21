@@ -5,7 +5,8 @@ Tasks in groups you name, with timers and notes, one click away in the [Omarchy]
 ![Task Groups](preview.gif)
 
 - **Groups** sit down the side. Pick one to see only its tasks; anything you add goes into it. Drag a task onto a group to move it.
-- **Subtasks**: a task can hold others. It then sits under its group in the sidebar, as in a tree, and opens like a group.
+- **Subtasks**: a task can hold others, and opens like a group.
+- **A tree** in the sidebar, always there: every group, its tasks and their subtasks, until they're done. Click one to go to it, or an arrow to fold a branch.
 - **To do, In progress and Done** tabs in every group.
 - **Timers**: time one task at a time, always in view along the bottom.
 - **Notes**: quick text you can copy with a click.

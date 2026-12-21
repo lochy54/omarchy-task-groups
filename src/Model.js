@@ -21,6 +21,7 @@ var MAX_DETAIL = 300   // of what Jira says about a task it refused
 var FILL_KEY = /^[A-Za-z][A-Za-z0-9_]{0,60}$/
 var FILL_VALUE = /^[A-Za-z0-9_:.-]{1,128}$/
 var MAX_HELD = 10      // drafts for other issues kept on a task
+var MAX_BRANCH = 30    // tasks listed under a group in the sidebar
 var MAX_DRAFTS = 500   // drafts of Jira tasks no longer here
 
 function newId() {
@@ -89,7 +90,7 @@ function parse(text) {
     var timer = t.timer && typeof t.timer === "object" ? t.timer : {}
     var started = cleanTime(timer.lastStartedAt)
     var status = STATUSES.indexOf(t.status) >= 0 ? t.status : "todo"
-    return withCreate(withDrafts(withJira(withParent(Object.assign({}, t, {
+    return withCreate(withDrafts(withJira(withParent(withFolded(Object.assign({}, t, {
       id: cleanId(t.id),
       title: clean(t.title, MAX_TEXT),
       status: status,
@@ -100,7 +101,7 @@ function parse(text) {
       unloggedSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.unloggedSeconds)) || 0)),
       comment: cleanLine(t.comment, MAX_COMMENT),
       timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
-    }), t.parentId), cleanTaskJira(t.jira)), t.draftOf, t.held), epics[t.groupId] ? t.create : null)
+    }), t.folded), t.parentId), cleanTaskJira(t.jira)), t.draftOf, t.held), epics[t.groupId] ? t.create : null)
   })
   data.notes = unique(data.notes, function(n) { return clean(n.text, MAX_TEXT) })
     .map(function(n) { return Object.assign({}, n, { id: cleanId(n.id), text: clean(n.text, MAX_TEXT), createdAt: cleanTime(n.createdAt) }) })
@@ -131,13 +132,15 @@ function parse(text) {
     ? { accountId: account.accountId, displayName: clean(account.displayName, 100), site: cleanSite(account.site) } : null
   data.jiraHidden = Math.min(1000, Math.max(0, Math.floor(Number(data.jiraHidden)) || 0))
   data.jiraQueueFull = data.jiraQueueFull === true
+  if (data.looseFolded !== true) delete data.looseFolded
   return tidy(data)
 }
 
-function withFolded(group, folded) {
-  if (folded === true) group.folded = true
-  else delete group.folded
-  return group
+// Whether a group or a task is folded in the sidebar.
+function withFolded(record, folded) {
+  if (folded === true) record.folded = true
+  else delete record.folded
+  return record
 }
 
 // The task a subtask is in.
@@ -428,9 +431,14 @@ function removeGroup(data, id) {
   })
 }
 
-// Folds a group's branch of the tree, or opens it.
+// Folds a branch of the tree, or opens it: a group's, a task's, or "none".
 function setFolded(data, id, folded) {
-  return change(data, function(d) { var g = find(d.groups, id); if (g) withFolded(g, folded) })
+  return change(data, function(d) {
+    var row = find(d.groups, id) || find(d.tasks, id)
+    if (row) withFolded(row, folded)
+    else if (id === "none" && folded) d.looseFolded = true
+    else if (id === "none") delete d.looseFolded
+  })
 }
 
 // ---- subtasks
@@ -762,27 +770,36 @@ function inView(data, view) {
   })
 }
 
-// The sidebar's rows: each group, and under it the tasks that hold others,
-// until all of that is done. `open` is the view shown now, which is always
-// there. depth is 1 for a task; group is the group a row belongs to.
+// The sidebar's rows: each group, its tasks not done yet, and their subtasks,
+// with at most MAX_BRANCH in each. `open` is the task whose page is shown,
+// which is always there. A row says its depth, the group it belongs to, whether
+// it holds rows, folded or not, and whether it's a task with subtasks (branch),
+// `open` counting those not done. A row with `more` stands for the ones left
+// out, on the page it goes to.
 function tree(data, open) {
-  var kids = {}
-  data.tasks.forEach(function(t) { if (t.parentId) (kids[t.parentId] = kids[t.parentId] || []).push(t) })
-  function branches(groupId) {
-    return data.tasks.filter(function(t) {
-      if (t.groupId !== groupId || t.parentId) return false
-      return t.id === open || (!!kids[t.id] && [t].concat(kids[t.id]).some(function(x) { return x.status !== "done" }))
+  var kids = {}, tops = {}, out = []
+  data.tasks.forEach(function(t) {
+    var list = t.parentId ? kids : tops, key = t.parentId || t.groupId
+    ;(list[key] = list[key] || []).push(t)
+  })
+  function unfinished(t) { return t.status !== "done" }
+  function add(tasks, depth, groupId, goes) {
+    tasks.forEach(function(t, i) {
+      if (i >= MAX_BRANCH && t.id !== open) return
+      var under = kids[t.id] || [], left = under.filter(unfinished)
+      out.push({ id: t.id, name: cleanLine(t.title, 100), group: groupId, depth: depth, jira: !!t.jira, holds: left.length > 0, folded: t.folded === true,
+        branch: under.length > 0, open: left.length, more: 0, goes: "" })
+      if (!t.folded) add(left, depth + 1, groupId, t.id)
     })
+    if (tasks.length > MAX_BRANCH)
+      out.push({ id: "", name: "", group: groupId, depth: depth, jira: false, holds: false, folded: false, branch: false, open: 0, more: tasks.length - MAX_BRANCH, goes: goes })
   }
-  var out = []
-  data.groups.concat([{ id: "", name: "" }]).forEach(function(g) {
-    var under = branches(g.id)
-    if (g.id === "" && data.groups.length === 0 && under.length === 0) return
-    out.push({ id: g.id || "none", name: g.name, group: g.id, depth: 0, jira: !!g.jira, holds: g.id !== "" && under.some(function(t) { return !!kids[t.id] }), folded: g.folded === true })
-    under.forEach(function(t) {
-      if (g.folded && t.id !== open) return
-      out.push({ id: t.id, name: cleanLine(t.title, 100), group: g.id, depth: 1, jira: !!t.jira, holds: false, folded: false })
-    })
+  data.groups.concat([{ id: "", name: "", folded: data.looseFolded }]).forEach(function(g) {
+    var shown = (tops[g.id] || []).filter(function(t) { return t.id === open || [t].concat(kids[t.id] || []).some(unfinished) })
+    if (g.id === "" && data.groups.length === 0 && shown.length === 0) return
+    out.push({ id: g.id || "none", name: g.name, group: g.id, depth: 0, jira: !!g.jira, holds: shown.length > 0, folded: g.folded === true,
+      branch: false, open: 0, more: 0, goes: "" })
+    add(g.folded ? shown.filter(function(t) { return t.id === open }) : shown, 1, g.id, g.id || "none")
   })
   return out
 }

@@ -52,7 +52,34 @@ Item {
   readonly property string pageKey: branch ? (branch.jira ? branch.jira.key : "") : group && group.jira ? group.jira.key : ""
   // Falls back to "all" if the chosen group was deleted on another monitor.
   readonly property string page: ["all", "none", "notes", "guide", "jira", "new"].indexOf(chosen) >= 0 || group || branch ? chosen : "all"
-  readonly property var tree: Model.tree(tasksData, branch ? chosen : "")
+  // The sidebar's rows, replaced only when they differ: typing a comment
+  // changes the data at every key.
+  readonly property var newTree: Model.tree(tasksData, branch ? chosen : "")
+  property var tree: []
+  onNewTreeChanged: {
+    if (Model.same(newTree, tree)) return
+    // New rows would put the sidebar back at its top.
+    var at = sideFlick.contentY
+    tree = newTree
+    Qt.callLater(function() {
+      side.forceLayout()
+      sideFlick.contentY = Math.max(0, Math.min(at, sideFlick.contentHeight - sideFlick.height))
+    })
+  }
+
+  // The sidebar scrolls to the row picked, and stays put otherwise.
+  onPageChanged: Qt.callLater(revealPicked)
+  onCursorIdChanged: Qt.callLater(revealPicked)
+  function revealPicked() {
+    side.forceLayout()
+    var picked = null
+    for (var i = 0; i < side.children.length; i++) {
+      var child = side.children[i]
+      if (child.selected === true && (!picked || child.view === cursorId)) picked = child
+    }
+    if (picked) sideFlick.reveal(picked)
+  }
+  Component.onCompleted: tree = newTree
   readonly property bool foldable: tree.some(function(r) { return r.holds })
   readonly property bool notes: page === "notes"
   readonly property bool guide: page === "guide" || page === "jira" || page === "new" // without tasks
@@ -154,8 +181,30 @@ Item {
     focusInput()
   }
 
+  // From the tree: a group or a task with subtasks opens its page; any other
+  // task is shown where it is, with the cursor on it.
+  function goTo(row) {
+    if (row.more > 0) return go(row.goes)
+    if (row.depth === 0 || row.branch) return go(row.id)
+    var task = Model.find(tasksData.tasks, row.id)
+    if (!task) return
+    reset()
+    chosen = task.parentId || task.groupId || "none"
+    var tabs = Model.tabs(tasksData, chosen)
+    status = Model.tabOf(tabs, task)
+    var at = Model.tasksIn(tasksData, chosen, status, tabs).findIndex(function(t) { return t.id === row.id })
+    limit = Math.max(page_, at + 1)
+    flick.contentY = 0
+    // Once its row is there, so that it scrolls into view.
+    Qt.callLater(function() {
+      cursorId = row.id
+      keys.forceActiveFocus()
+    })
+  }
+
   function goNext(step) {
-    var views = ["all"].concat(tree.map(function(r) { return r.id }), ["notes", "guide", "jira"])
+    var pages = tree.filter(function(r) { return r.more === 0 && (r.depth === 0 || r.branch || r.id === page) })
+    var views = ["all"].concat(pages.map(function(r) { return r.id }), ["notes", "guide", "jira"])
     go(views[(views.indexOf(page) + step + views.length) % views.length])
   }
 
@@ -278,7 +327,7 @@ Item {
 
   // Where a task of your own can go: a group, or a task that holds others.
   function placesFor(id) {
-    return Model.tree(tasksData, "").filter(function(r) { return r.id !== "none" && Model.accepts(tasksData, r.id, id) })
+    return Model.tree(tasksData, "").filter(function(r) { return r.id !== "none" && (r.depth === 0 || r.branch) && Model.accepts(tasksData, r.id, id) })
   }
 
   // place: a group's id, a task's, or "" for no group.
@@ -318,7 +367,7 @@ Item {
   }
 
   function setFolded(id, folded) {
-    if (folded && branch && branch.groupId === id) go(id)
+    if (folded && branch && (branch.groupId || "none") === id) go(id)
     save(Model.setFolded(tasksData, id, folded))
   }
 
@@ -394,7 +443,7 @@ Item {
     dropView = ""
     for (var i = 0; i < side.children.length; i++) {
       var child = side.children[i]
-      if (child.view === undefined || !child.visible || child.view === "all" || !Model.accepts(tasksData, child.view, dragId)) continue
+      if (child.view === undefined || !child.visible || !child.drops || !Model.accepts(tasksData, child.view, dragId)) continue
       var p = side.mapFromItem(root, point.x, point.y)
       if (p.x >= 0 && p.x <= side.width && p.y >= child.y && p.y < child.y + child.height) dropView = child.view
     }
@@ -466,14 +515,21 @@ Item {
     anchors.left: parent.left
     anchors.top: parent.top
     anchors.bottom: footer.top
-    width: Style.space(176)
+    width: Style.space(200)
 
     Flickable {
+      id: sideFlick
       anchors.fill: parent
       anchors.bottomMargin: bottomItems.height + Style.space(8)
       contentHeight: side.height
       clip: true
       boundsBehavior: Flickable.StopAtBounds
+      QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+
+      function reveal(item) {
+        if (item.y < contentY) contentY = item.y
+        else if (item.y + item.height > contentY + height) contentY = item.y + item.height - height
+      }
 
       Column {
         id: side
@@ -482,35 +538,12 @@ Item {
 
         SideItem {
           view: "all"
+          drops: false
           width: side.width
           label: root.strings.t("view.all")
           amount: Model.tally(root.tasksData, "all").open
           selected: root.page === view
           onChosen: root.go(view)
-        }
-
-        Item { width: 1; height: Style.space(8) }
-
-        Repeater {
-          model: root.tree
-
-          SideItem {
-            required property var modelData
-            view: modelData.id
-            width: side.width
-            label: modelData.name || root.strings.t("view.none")
-            depth: modelData.depth
-            gutter: root.foldable ? Style.space(12) : 0
-            foldable: modelData.holds
-            folded: modelData.folded
-            badge: modelData.jira && modelData.depth === 0 ? modelData.id : ""
-            swatch: modelData.group ? root.tint(modelData.group) : "transparent"
-            amount: Model.tally(root.tasksData, view).open
-            selected: root.page === view
-            dropTarget: root.dropView === view
-            onChosen: root.go(view)
-            onFoldToggled: root.setFolded(view, !folded)
-          }
         }
 
         Ui.Button {
@@ -548,6 +581,32 @@ Item {
             root.focusInput()
           }
           Keys.onEscapePressed: cancel()
+        }
+
+        Item { width: 1; height: Style.space(4) }
+
+        Repeater {
+          model: root.tree
+
+          SideItem {
+            required property var modelData
+            view: modelData.id
+            width: side.width
+            label: modelData.more > 0 ? root.strings.tn("list.more", modelData.more).arg(Commons.I18n.formatNumber(modelData.more, 0))
+              : modelData.name || root.strings.t("view.none")
+            drops: modelData.more === 0
+            depth: modelData.depth
+            gutter: root.foldable ? Style.space(12) : 0
+            foldable: modelData.holds
+            folded: modelData.folded
+            badge: modelData.jira && modelData.depth === 0 ? modelData.id : ""
+            swatch: modelData.group ? root.tint(modelData.group) : "transparent"
+            amount: modelData.depth === 0 ? Model.tally(root.tasksData, view).open : modelData.open
+            selected: view !== "" && (root.page === view || root.cursorId === view)
+            dropTarget: view !== "" && root.dropView === view
+            onChosen: root.goTo(modelData)
+            onFoldToggled: root.setFolded(view, !folded)
+          }
         }
       }
     }

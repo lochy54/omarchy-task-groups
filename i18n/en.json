@@ -46,7 +46,7 @@
   },
   "view.guide": "Guide",
   "guide.use.title": "Using Task Groups",
-  "guide.use.body": "Groups sit down the side: pick one to see only its tasks, and anything you add goes into it. Every group has To do, In progress and Done tabs. A task can hold subtasks: open it with the tree icon, or S, and add them there. In the sidebar it then sits under its group, and the arrow beside a group hides or shows its tasks. Start a timer on a task to time it; one runs at a time and stays in view along the bottom. Drag a task onto a group, or onto a task in the sidebar, to move it. Notes keep quick text you can copy with a click. Anything you delete can be undone for a few seconds.",
+  "guide.use.body": "Groups sit down the side: pick one to see only its tasks, and anything you add goes into it. Every group has To do, In progress and Done tabs. A task can hold subtasks: open it with the tree icon, or S, and add them there. The tree in the sidebar has every group's tasks and their subtasks, until they're done: click one to go to it, or an arrow to fold a branch. Start a timer on a task to time it; one runs at a time and stays in view along the bottom. Drag a task onto a group, or onto a task in the sidebar, to move it. Notes keep quick text you can copy with a click. Anything you delete can be undone for a few seconds.",
   "guide.keys.title": "Keys",
   "keys.groups": "Next or previous group",
   "keys.move": "Move between the input and the tasks",

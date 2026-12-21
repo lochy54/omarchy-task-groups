@@ -64,24 +64,39 @@ test("a task's page shows its subtasks; its group shows everything, subtasks und
   assert.equal(M.under(d, "g1", null, find(d, "flight")), false)
 })
 
-test("the tree: groups, and the tasks in them that hold others", () => {
+const rows = (d, open) => plain(M.tree(d, open || "")).map(r => "  ".repeat(r.depth) + (r.more ? "+" + r.more : r.name || "-") + (r.holds ? (r.folded ? " >" : " v") : ""))
+
+test("the tree: every group, its open tasks, and their open subtasks", () => {
   let d = M.addTask(M.addGroup(trip(), "Home", "g2"), "Loose", "", "loose", NOW)
-  const rows = (d, open) => plain(M.tree(d, open || "")).map(r => [r.id, r.name, r.depth, r.holds, r.folded])
-  assert.deepEqual(rows(d), [["g1", "Trip", 0, true, false], ["book", "Book", 1, false, false], ["g2", "Home", 0, false, false], ["none", "", 0, false, false]])
-  // One that's open shows even while it's empty.
-  assert.deepEqual(rows(d, "loose").slice(-1), [["loose", "Loose", 1, false, false]])
-  d = M.setFolded(d, "g1", true)
-  roundTrips(d)
-  assert.deepEqual(rows(d).map(r => r[0]), ["g1", "g2", "none"])
-  assert.equal(rows(d)[0][4], true)
-  assert.deepEqual(rows(d, "book").map(r => r[0]), ["g1", "book", "g2", "none"])
-  assert.ok(M.same(M.setFolded(d, "g1", false), M.addTask(M.addGroup(trip(), "Home", "g2"), "Loose", "", "loose", NOW)))
-  // Done, and everything in it too: gone from the tree.
+  assert.deepEqual(rows(d), ["Trip v", "  Book v", "    Flight", "    Hotel", "Home", "- v", "  Loose"])
+  assert.deepEqual(plain(M.tree(d, "")).filter(r => r.branch).map(r => [r.id, r.open]), [["book", 2]])
+  // Any of them folds, and stays so.
+  for (const [id, left] of [["g1", ["Trip >", "Home", "- v", "  Loose"]], ["book", ["Trip v", "  Book >", "Home", "- v", "  Loose"]], ["none", ["Trip v", "  Book v", "    Flight", "    Hotel", "Home", "- >"]]]) {
+    const folded = M.setFolded(d, id, true)
+    roundTrips(folded)
+    assert.deepEqual(rows(folded), left)
+    assert.ok(M.same(M.setFolded(folded, id, false), d))
+  }
+  // The task whose page is open is always there.
+  assert.deepEqual(rows(M.setFolded(d, "g1", true), "book").slice(0, 3), ["Trip >", "  Book v", "    Flight"])
+  // What's done leaves, unless something in it isn't.
   d = trip()
   for (const id of ["book", "flight"]) d = M.setStatus(d, id, "done", NOW)
-  assert.equal(rows(d).length, 3)
-  assert.deepEqual(rows(M.setStatus(d, "hotel", "done", NOW)).map(r => r[0]), ["g1", "none"])
+  assert.deepEqual(rows(d), ["Trip v", "  Book v", "    Hotel", "-"])
+  d = M.setStatus(d, "hotel", "done", NOW)
+  assert.deepEqual(rows(d), ["Trip", "-"])
+  assert.deepEqual(rows(d, "book"), ["Trip v", "  Book", "-"])
   assert.deepEqual(rows(M.empty()), [])
+})
+
+test("a long group is cut short in the tree", () => {
+  let d = M.addGroup(M.empty(), "Long", "g1")
+  for (let i = 0; i < M.MAX_BRANCH + 5; i++) d = M.addTask(d, "t" + i, "g1", "t" + i, NOW)
+  const all = rows(d)
+  assert.equal(all.length, M.MAX_BRANCH + 3)
+  assert.equal(all[M.MAX_BRANCH + 1], "  +5")
+  assert.equal(plain(M.tree(d, "")).find(r => r.more).goes, "g1")
+  assert.ok(rows(d, "t0").includes("  t0"))
 })
 
 test("moving: into a task, out of it, and a task with what it holds", () => {
@@ -137,7 +152,7 @@ test("a subtask shows even when its task and epic are somebody else's", () => {
   const d = sync(M.empty(), [], [icon], [cart])
   assert.deepEqual(plain(d.groups).map(g => [g.name, g.jira.mine]), [["Shop", false]])
   // The task is only a branch of the tree: not the user's to time or count.
-  assert.deepEqual(plain(M.tree(d, "")).map(r => r.name), ["Shop", "Cart", ""])
+  assert.deepEqual(plain(M.tree(d, "")).map(r => r.name), ["Shop", "Cart", "Icon", ""])
   for (const view of ["all", "jira-2"]) assert.deepEqual(names(M.inView(d, view)), ["Icon"])
   assert.deepEqual(names(M.tasksIn(d, "jira-21", "todo")), ["Icon"])
   assert.equal(M.under(d, "jira-2", null, find(d, "jira-22")), false)
