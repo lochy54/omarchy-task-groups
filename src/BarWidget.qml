@@ -101,5 +101,6 @@ BarWidget {
     store: taskStore
     strings: catalog
     saveSettings: root.saveSettings
+    settings: root.settings
   }
 }

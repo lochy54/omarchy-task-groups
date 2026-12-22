@@ -2,7 +2,7 @@
 
 ## 1.6.0 (2026-12-22)
 
-- While a timer runs, the bar shows the task and its time beside the icon. The `barTimer` setting makes it the time only, or the icon alone.
+- While a timer runs, the bar shows the task and its time beside the icon. A new **Settings** page makes it the time only, or the icon alone.
 - Edit epics, tasks and subtasks in Jira from the panel: a task's title in its row; the name, the person it's assigned to and your project's fields in a form. Only what you change is sent.
 - Delete epics, tasks and subtasks from Jira. The panel first says what would go: subtasks, logged time, and whose it is. It checks again just before deleting.
 

@@ -20,9 +20,10 @@ Item {
   property alias input: input
   // Saves widget settings: function(changes) -> bool. See JiraView.
   property var saveSettings: null
+  property var settings: ({})
   signal closeRequested()
 
-  property string chosen: "all"      // "all" | "none" | "notes" | "guide" | "jira" | a group's id, or a task's for its subtasks
+  property string chosen: "all"      // "all" | "none" | "notes" | "guide" | "settings" | "jira" | a group's id, or a task's for its subtasks
   property string editingId: ""
   property string pickingId: ""
   property var asking: null          // { id, place }: a move that would send a task to Jira
@@ -53,7 +54,7 @@ Item {
   // The Jira issue this page is about, or "".
   readonly property string pageKey: branch ? (branch.jira ? branch.jira.key : "") : group && group.jira ? group.jira.key : ""
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "jira", "new"].indexOf(chosen) >= 0 || (chosen === "edit" && editIssue.issue) || group || branch ? chosen : "all"
+  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "settings", "jira", "new"].indexOf(chosen) >= 0 || (chosen === "edit" && editIssue.issue) || group || branch ? chosen : "all"
   // The sidebar's rows, replaced only when they differ: typing a comment
   // changes the data at every key.
   readonly property var newTree: Model.tree(tasksData, branch ? chosen : "")
@@ -88,7 +89,7 @@ Item {
   // comes back when it's emptied.
   readonly property bool searching: searchField.text.trim() !== ""
   readonly property var found: searching ? Model.search(tasksData, searchField.text) : { groups: [], sections: [], notes: [] }
-  readonly property bool guide: page === "guide" || page === "jira" || page === "new" || page === "edit" // without tasks
+  readonly property bool guide: page === "guide" || page === "settings" || page === "jira" || page === "new" || page === "edit" // without tasks
   readonly property int page_: 100 // rows shown at first, and per "show more"
   property int limit: page_
   // The tabs of this page, and the open one: a page without the tab asked for
@@ -175,6 +176,7 @@ Item {
     cursorId = ""
     Qt.callLater(function() {
       if (root.searching) searchField.forceActiveFocus()
+      else if (root.page === "settings") settingsView.focusPage()
       else if (root.page === "jira") jiraView.focusPage()
       else if (root.page === "new") newGroup.start()
       else if (root.page === "edit") editIssue.forceActiveFocus()
@@ -218,7 +220,7 @@ Item {
 
   function goNext(step) {
     var pages = tree.filter(function(r) { return r.more === 0 && (r.depth === 0 || r.branch || r.id === page) })
-    var views = ["all"].concat(pages.map(function(r) { return r.id }), ["notes", "guide", "jira"])
+    var views = ["all"].concat(pages.map(function(r) { return r.id }), ["notes", "guide", "settings", "jira"])
     go(views[(views.indexOf(page) + step + views.length) % views.length])
   }
 
@@ -739,6 +741,14 @@ Item {
       }
 
       SideItem {
+        view: "settings"
+        width: parent.width
+        label: root.strings.t("view.settings")
+        selected: root.page === view
+        onChosen: root.go(view)
+      }
+
+      SideItem {
         view: "jira"
         width: parent.width
         label: root.strings.t("view.jira")
@@ -789,6 +799,18 @@ Item {
     visible: root.page === "guide"
     anchors.fill: main
     strings: root.strings
+  }
+
+  SettingsView {
+    id: settingsView
+    visible: root.page === "settings"
+    anchors.fill: main
+    strings: root.strings
+    settings: root.settings
+    saveSettings: root.saveSettings
+    jiraText: root.jiraLine.text
+    jiraBad: root.jiraLine.bad
+    onJiraWanted: root.go("jira")
   }
 
   JiraView {

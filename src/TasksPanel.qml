@@ -11,6 +11,7 @@ Item {
   required property var store
   required property var strings
   property var saveSettings: null
+  property var settings: ({})
   property bool opened: false
 
   function open() {
@@ -42,6 +43,7 @@ Item {
       store: root.store
       strings: root.strings
       saveSettings: root.saveSettings
+      settings: root.settings
       onCloseRequested: root.close()
     }
   }

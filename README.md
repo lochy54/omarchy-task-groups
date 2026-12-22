@@ -29,7 +29,7 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. Engli
 
 ## New in 1.6
 
-- **The running task in the bar**, with its time. To show the time only: `omarchy bar set lochy.task-groups barTimer Time`, or `Off` for the icon alone.
+- **The running task in the bar**, with its time. **Settings**, in the sidebar, has the time only or the icon alone instead.
 - **Edit in Jira**: change a task's title in its row, or open the form for the person it's assigned to and your project's fields.
 - **Delete from Jira**: epics, tasks and subtasks, after the panel has told you what would go with them.
 
