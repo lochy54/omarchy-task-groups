@@ -10,8 +10,10 @@ import "Jira.js" as Jira
 //
 // The site and email go to the widget's settings. The token goes straight to
 // its own file (Jira.qml's saveToken), and nowhere else.
-Page {
+Column {
   id: root
+
+  spacing: Style.space(6)
 
   required property var store
   required property var strings
@@ -36,8 +38,8 @@ Page {
   readonly property bool asking: jira !== null
     && (editing || state_ === "off" || state_ === "setup" || problem === "auth" || problem === "site")
 
-  // Where the keyboard goes when the page opens.
-  function focusPage() {
+  // Where the keyboard goes.
+  function focusForm() {
     if (asking) (site.text === "" ? site : email.text === "" ? email : token).forceActiveFocus()
     else forceActiveFocus()
   }
@@ -111,7 +113,7 @@ Page {
       : ""
   }
 
-  Heading { text: root.strings.t("setup.title"); topPadding: Style.space(4) }
+  Heading { text: root.strings.t(root.asking || root.jira === null ? "setup.title" : "guide.jira.title") }
 
   Body {
     visible: root.jira === null
@@ -217,7 +219,7 @@ Page {
       foreground: root.fg
       onClicked: {
         root.editing = true
-        root.focusPage()
+        root.focusForm()
       }
     }
     Ui.Button {
@@ -227,19 +229,6 @@ Page {
       foreground: root.fg
       onClicked: root.disconnect()
     }
-  }
-
-  Body {
-    visible: root.jira !== null && !root.asking
-    topPadding: Style.space(8)
-    color: Util.alpha(root.fg, 0.7)
-    text: root.strings.t("guide.jira.what")
-  }
-  Body {
-    visible: root.jira !== null && !root.asking
-    topPadding: Style.space(8)
-    color: Util.alpha(root.fg, 0.7)
-    text: root.strings.t("guide.time.body")
   }
 
   // ---- worklogs that won't go out on their own

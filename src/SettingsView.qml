@@ -3,26 +3,31 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
 
-// The widget's settings, saved to shell.json, and the way to the Jira page.
+// The widget's settings, saved to shell.json: the timer in the bar, and Jira.
 Page {
   id: root
 
   required property var strings
   required property var settings
-  required property string jiraText   // how Jira is doing, "" when it's off
-  required property bool jiraBad
+  required property var store
   // Saves widget settings to shell.json: function(changes) -> bool.
   property var saveSettings: null
-  signal jiraWanted()
 
   readonly property color fg: Commons.Color.popups.text
   readonly property string barTimer: settings && ["Time", "Off"].indexOf(settings.barTimer) >= 0 ? settings.barTimer : "Task and time"
   property bool failed: false
 
+  property bool atJira: false        // open the page at Jira, once
+
   // Where the keyboard goes when the page opens.
   function focusPage() {
     failed = false
-    barChoice.forceActiveFocus()
+    contentY = 0
+    if (atJira) {
+      scroll(jiraView.y)
+      jiraView.focusForm()
+    } else barChoice.forceActiveFocus()
+    atJira = false
   }
 
   function save(changes) { failed = !(saveSettings && saveSettings(changes)) }
@@ -40,6 +45,10 @@ Page {
     ]
     value: root.barTimer
     onChanged: function(value) { root.save({ barTimer: value }) }
+    Keys.onTabPressed: function(event) {
+      if (jiraView.asking) jiraView.focusForm()
+      else event.accepted = false
+    }
   }
   Body {
     visible: root.failed
@@ -47,16 +56,11 @@ Page {
     text: root.strings.t("setup.wrong.settings")
   }
 
-  Heading { text: root.strings.t("view.jira") }
-  Body {
-    color: root.jiraBad ? Commons.Color.urgent : Util.alpha(root.fg, 0.75)
-    text: root.jiraText !== "" ? root.jiraText : root.strings.t("settings.jira.off")
-  }
-  Ui.Button {
-    text: root.strings.t("settings.jira.open")
-    bordered: true
-    foreground: root.fg
-    fontSize: Style.font.bodySmall
-    onClicked: root.jiraWanted()
+  JiraView {
+    id: jiraView
+    width: parent.width
+    store: root.store
+    strings: root.strings
+    saveSettings: root.saveSettings
   }
 }

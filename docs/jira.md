@@ -14,16 +14,16 @@ How Task Groups works with Jira Cloud, in full. Jira is off until you connect it
 
 ## Connect it
 
-<img src="images/connect.png" alt="The Jira page: address, email, token, Connect" width="560">
+<img src="images/connect.png" alt="Settings: address, email, token, Connect" width="560">
 
-Open the panel and pick **Jira** at the bottom of the sidebar. No terminal needed:
+Open the panel and pick **Settings** at the bottom of the sidebar. No terminal needed:
 
 1. Paste your Jira address, like `yourcompany.atlassian.net`. A link to any page in it works too.
 2. Type the email you sign in with.
 3. Press **Create a token in the browser**. On that page choose **Create API token**, not the one with scopes, copy it, and paste it in the panel.
 4. Press **Connect**.
 
-Your epics appear as groups within seconds. **Change** and **Disconnect** are on the same page; disconnecting deletes the token from your computer and clears what came from Jira, but not your own tasks.
+Your epics appear as groups within seconds. **Change** and **Disconnect** are in the same place; disconnecting deletes the token from your computer and clears what came from Jira, but not your own tasks.
 
 <details>
 <summary>Or from a terminal</summary>
@@ -113,20 +113,20 @@ To say what you did, press the speech bubble beside the running timer: the comme
 
 Every stop goes to Jira at once, in whole minutes. Less than a minute isn't sent: it waits, with its comment, for the next session on the same task, and so do leftover seconds. Worklogs wait in a queue while Jira can't be reached, and go out when it's back, each one once: after a request with an unknown outcome, Task Groups checks Jira's worklogs before sending it again. A small hourglass shows time still waiting. Each worklog belongs to the site and account it was made on and is never sent to another, even if you change the settings meanwhile. The same goes for leftover seconds and a comment not sent yet: they stay with the epic they were made for. Move the task to another epic and they wait on it, unsent, until it comes back; with the timer running, the time so far goes to the first epic.
 
-**When a task from Jira leaves the panel** (it's no longer yours, was closed long ago, or you disconnected), its time and comment not sent yet are kept for that issue, on its site and account. They go back on the task if it returns. Until then the Jira page lists them, where you can read or discard them.
+**When a task from Jira leaves the panel** (it's no longer yours, was closed long ago, or you disconnected), its time and comment not sent yet are kept for that issue, on its site and account. They go back on the task if it returns. Until then Settings lists them, where you can read or discard them.
 
 ## When something's wrong
 
-The line at the bottom of the sidebar says how Jira is doing; click it for the Jira page.
+When Jira needs your attention, or time is waiting to be sent, a line at the bottom of the sidebar says so; click it for Settings, which always says whether Jira is connected.
 
 | Message | What to do |
 | --- | --- |
 | Jira refused the email or token | Check the email, and paste a new token. A token with scopes doesn't work here. Until you change them, Task Groups stops asking, so Atlassian doesn't lock your account behind a CAPTCHA. |
-| No Jira at this address | Check the address on the Jira page. |
+| No Jira at this address | Check the address in Settings. |
 | Can't reach Jira; retrying | No network. Nothing is lost: worklogs wait. |
 | Jira asked to slow down; retrying | Jira's rate limit. Task Groups waits as long as Jira asks. |
 | Jira didn't accept the change | Your workflow may want more details for that status, or a permission you don't have. Open the task in Jira. |
-| Worklogs not sent, see Jira | Jira turned a worklog down, usually because the issue is closed or you can't log work on it, or it was made for another account. The Jira page lists them; discard them there. |
+| Worklogs not sent, see Settings | Jira turned a worklog down, usually because the issue is closed or you can't log work on it, or it was made for another account. Settings lists them; discard them there. |
 | Epics not shown: the group limit is reached | You have more than 50 groups with the epics. Delete some groups of your own to make room. |
 
 ## What it asks Jira

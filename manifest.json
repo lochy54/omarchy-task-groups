@@ -48,7 +48,7 @@
           "On"
         ],
         "defaultValue": "Off",
-        "description": "When On, your Jira Cloud epics become groups with your tasks in them; timer sessions are sent as worklogs, and what you create, edit or delete in the panel changes in Jira. Easiest to set up from the Jira page in the panel."
+        "description": "When On, your Jira Cloud epics become groups with your tasks in them; timer sessions are sent as worklogs, and what you create, edit or delete in the panel changes in Jira. Easiest to set up from Settings in the panel."
       },
       {
         "key": "jiraSite",

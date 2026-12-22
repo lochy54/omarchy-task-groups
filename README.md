@@ -29,7 +29,8 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. Engli
 
 ## New in 1.6
 
-- **The running task in the bar**, with its time. **Settings**, in the sidebar, has the time only or the icon alone instead.
+- **The running task in the bar**, with its time. In **Settings** you can have the time only, or the icon alone.
+- **Settings**, a page for the bar and for connecting Jira, which was on a page of its own.
 - **Edit in Jira**: change a task's title in its row, or open the form for the person it's assigned to and your project's fields.
 - **Delete from Jira**: epics, tasks and subtasks, after the panel has told you what would go with them.
 
@@ -46,7 +47,7 @@ Earlier versions are in the [changelog](CHANGELOG.md).
 
 ## With Jira
 
-Jira is off until you connect it. Pick **Jira** at the bottom of the sidebar, give your address and email, and paste an API token: the page opens the right place to make one. No terminal needed.
+Jira is off until you connect it. Open **Settings** at the bottom of the sidebar, give your address and email, and paste an API token: the page opens the right place to make one. No terminal needed.
 
 - **Your epics become groups**, with the tasks and subtasks assigned to you, under the statuses they have in Jira.
 - **Tick, start or move a task** and its status changes in Jira.
