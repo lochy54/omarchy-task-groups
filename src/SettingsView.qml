@@ -2,8 +2,10 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "Model.js" as Model
 
-// The widget's settings, saved to shell.json: the timer in the bar, and Jira.
+// The widget's settings, saved to shell.json: the timer, the
+// panel, and Jira.
 Page {
   id: root
 
@@ -24,20 +26,31 @@ Page {
     failed = false
     contentY = 0
     if (atJira) {
-      scroll(jiraView.y)
+      showJira()
       jiraView.focusForm()
     } else barChoice.forceActiveFocus()
     atJira = false
   }
 
+  function showJira() { contentY = Math.max(0, Math.min(jiraView.y, contentHeight - height)) }
+
   function save(changes) { failed = !(saveSettings && saveSettings(changes)) }
+
+  function hours(n) { return strings.tn("settings.alert.hours", n).arg(n) }
+
+  component Choice: Ui.ButtonGroup {
+    foreground: root.fg
+    fontSize: Style.font.bodySmall
+  }
+
+  // The form is taller than what it takes the place of: once it's laid out,
+  // the page moves to it.
+  Timer { id: formShown; interval: 50; onTriggered: root.showJira() }
 
   Heading { text: root.strings.t("settings.bar"); topPadding: Style.space(4) }
   Body { text: root.strings.t("settings.bar.about") }
-  Ui.ButtonGroup {
+  Choice {
     id: barChoice
-    foreground: root.fg
-    fontSize: Style.font.bodySmall
     options: [
       { value: "Task and time", label: root.strings.t("settings.bar.both") },
       { value: "Time", label: root.strings.t("settings.bar.time") },
@@ -45,10 +58,29 @@ Page {
     ]
     value: root.barTimer
     onChanged: function(value) { root.save({ barTimer: value }) }
-    Keys.onTabPressed: function(event) {
-      if (jiraView.asking) jiraView.focusForm()
-      else event.accepted = false
-    }
+  }
+
+  Heading { text: root.strings.t("settings.alert") }
+  Body { text: root.strings.t("settings.alert.about") }
+  Choice {
+    options: [
+      { value: "1 hour", label: root.hours(1) },
+      { value: "2 hours", label: root.hours(2) },
+      { value: "4 hours", label: root.hours(4) },
+      { value: "Off", label: root.strings.t("settings.alert.off") }
+    ]
+    value: ({ 0: "Off", 1: "1 hour", 2: "2 hours", 4: "4 hours" })[Model.alertHours(root.settings.timerAlert)]
+    onChanged: function(value) { root.save({ timerAlert: value }) }
+  }
+
+  Heading { text: root.strings.t("settings.panel") }
+  Choice {
+    options: [
+      { value: "Normal", label: root.strings.t("settings.panel.normal") },
+      { value: "Large", label: root.strings.t("settings.panel.large") }
+    ]
+    value: root.settings.panelSize === "Large" ? "Large" : "Normal"
+    onChanged: function(value) { root.save({ panelSize: value }) }
   }
   Body {
     visible: root.failed
@@ -58,6 +90,7 @@ Page {
 
   JiraView {
     id: jiraView
+    onAskingChanged: if (asking && editing) formShown.start()
     width: parent.width
     store: root.store
     strings: root.strings

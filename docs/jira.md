@@ -16,7 +16,7 @@ How Task Groups works with Jira Cloud, in full. Jira is off until you connect it
 
 <img src="images/connect.png" alt="Settings: address, email, token, Connect" width="560">
 
-Open the panel and pick **Settings** at the bottom of the sidebar. No terminal needed:
+Open the panel and pick **Settings** at the bottom of the sidebar. Jira is the last part of the page. No terminal needed:
 
 1. Paste your Jira address, like `yourcompany.atlassian.net`. A link to any page in it works too.
 2. Type the email you sign in with.

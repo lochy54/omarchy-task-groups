@@ -5,7 +5,7 @@
   "version": "1.6.0",
   "author": "lochy",
   "license": "MIT",
-  "description": "Tasks and subtasks in named groups, with timers, notes and search. Optionally works with Jira Cloud: your epics and tasks with their real statuses, created, edited and deleted from the panel, and your time logged for you.",
+  "description": "Tasks and subtasks in named groups, with notes, search and timers that show in the bar. Optionally works with Jira Cloud: your epics and tasks with their real statuses, created, edited and deleted from the panel, and your time logged for you.",
   "kinds": [
     "service",
     "bar-widget"
@@ -22,6 +22,8 @@
     "defaultSection": "left",
     "defaults": {
       "barTimer": "Task and time",
+      "timerAlert": "2 hours",
+      "panelSize": "Normal",
       "jira": "Off",
       "jiraSite": "",
       "jiraEmail": ""
@@ -38,6 +40,30 @@
         ],
         "defaultValue": "Task and time",
         "description": "What shows beside the icon while a timer runs. A bar on the side of the screen shows the icon only."
+      },
+      {
+        "key": "timerAlert",
+        "type": "enum",
+        "label": "Timer left running",
+        "options": [
+          "1 hour",
+          "2 hours",
+          "4 hours",
+          "Off"
+        ],
+        "defaultValue": "2 hours",
+        "description": "A notification when a timer has been running this long without a stop, and again each time as long goes by."
+      },
+      {
+        "key": "panelSize",
+        "type": "enum",
+        "label": "Panel size",
+        "options": [
+          "Normal",
+          "Large"
+        ],
+        "defaultValue": "Normal",
+        "description": "How large the panel is. It never goes past the screen's edges."
       },
       {
         "key": "jira",

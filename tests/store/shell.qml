@@ -35,6 +35,8 @@
 //               what changed; an epic is deleted without the tasks in it
 //   jira-delete nothing is deleted without permission, or before the user has seen
 //               all that goes with it; one with no answer is deleted once
+//   alert       a timer running for hours is told once each time they go by, with
+//               a title that can't pass for markup or an option
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -51,7 +53,7 @@ ShellRoot {
   Store {
     id: a
     // The service is the Store the shell hands a manifest to.
-    manifest: shell.scenario.indexOf("jira") === 0 ? ({ id: "lochy.task-groups" }) : null
+    manifest: shell.scenario.indexOf("jira") === 0 || shell.scenario === "alert" ? ({ id: "lochy.task-groups" }) : null
   }
   Store { id: b }
   Store { id: c }
@@ -672,6 +674,35 @@ ShellRoot {
         shell.finish(good, ["posts=" + posts.length + " mixed requests=" + mixed.length + " kept for=" + (file.pendingWorklogs[0] || {}).site
           + " now on=" + file.jiraAccount.site + " own task kept=" + !!mine + " state=" + a.jira.state])
       }
+    }
+  }
+
+  // ---- alert
+  FileView { id: toldFile; path: Quickshell.env("TG_TOLD"); blockLoading: true; preload: false; printErrors: false }
+  Timer {
+    property int step: 0
+    interval: 1000
+    repeat: true
+    running: shell.scenario === "alert" && a.ready
+    onTriggered: {
+      var hour = 3600000, t0 = Date.now()
+      if (step++ === 0) {
+        a.timerAlert.texts = Quickshell.env("TG_I18N")
+        a.apply(Model.toggleTimer(Model.addTask(a.data_, "--exec <b>Pay</b> & go", "", "x1", t0), "x1", t0))
+        a.timerAlert.check(t0 + hour)          // too soon
+        a.timerAlert.check(t0 + 2.1 * hour)    // told
+        a.timerAlert.check(t0 + 3 * hour)      // told already
+        a.timerAlert.check(t0 + 6.1 * hour)    // told, once
+        a.applySettings({ timerAlert: "Off" })
+        a.timerAlert.check(t0 + 20 * hour)     // not wanted
+        return
+      }
+      if (step < 3) return
+      toldFile.reload()
+      var lines = toldFile.text().trim().split("\n").sort()
+      var title = "|--exec &lt;b&gt;Pay&lt;/b&gt; &amp; go|"
+      shell.finish(lines.length === 2 && lines.every(function(l) { return l.indexOf(title) > 0 })
+        && / 2 /.test(lines[0]) && / 6 /.test(lines[1]), lines)
     }
   }
 

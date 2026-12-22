@@ -13,6 +13,7 @@ Item {
   property var saveSettings: null
   property var settings: ({})
   property bool opened: false
+  readonly property bool large: settings !== null && settings !== undefined && settings.panelSize === "Large"
 
   function open() {
     opened = true
@@ -33,8 +34,9 @@ Item {
     bar: root.bar
     open: root.opened
     focusTarget: view.input
-    contentWidth: popup.fittedContentWidth(Style.space(840))
-    contentHeight: popup.fittedContentHeight(Style.space(600))
+    // Never past the screen's edges.
+    contentWidth: popup.fittedContentWidth(Style.space(root.large ? 1080 : 840))
+    contentHeight: popup.fittedContentHeight(Style.space(root.large ? 800 : 600))
 
     TasksView {
       id: view

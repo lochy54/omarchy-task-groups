@@ -17,7 +17,7 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. Engli
 ## What you get
 
 - **Groups and subtasks**, always in view as a tree. A task can hold others, and opens like a group. Drag a task onto a group to move it.
-- **Timers**: one at a time, with a comment on what you did. The running task and its time show in the bar too.
+- **Timers**: one at a time, with a comment on what you did. The running task and its time show in the bar too, and a notification tells you if you leave one running.
 - **Search** through tasks, subtasks, groups and notes, finished ones too.
 - **Notes** you can copy with a click.
 - **Undo** for anything you delete, except from Jira, and [keys](#keys) for what you do most.
@@ -30,9 +30,12 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. Engli
 ## New in 1.6
 
 - **The running task in the bar**, with its time. In **Settings** you can have the time only, or the icon alone.
-- **Settings**, a page for the bar and for connecting Jira, which was on a page of its own.
+- **A notification when a timer is left running**, after 2 hours unless you choose otherwise.
+- **A Settings page**: what the bar shows, the notification, a larger panel, and connecting Jira, which had a page of its own.
 - **Edit in Jira**: change a task's title in its row, or open the form for the person it's assigned to and your project's fields.
 - **Delete from Jira**: epics, tasks and subtasks, after the panel has told you what would go with them.
+
+<img src="docs/images/settings.png" alt="Settings: what the bar shows while a timer runs, when to be told about one left running, the panel's size, and Jira" width="560">
 
 ## New in 1.5
 

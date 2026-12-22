@@ -260,3 +260,16 @@ test("the bar shows the running task and its time", () => {
   assert.equal(M.barLabel(task("a".repeat(24)), "Task and time", t0), "a".repeat(24) + "  01:00")
   assert.equal(M.barLabel(task("a".repeat(22) + "😀bc"), "Task and time", t0), "a".repeat(22) + "😀…  01:00")
 })
+
+test("a timer left running is noticed every so many hours", () => {
+  assert.deepEqual([undefined, "2 hours", "1 hour", "4 hours", "Off", "x"].map(M.alertHours), [2, 2, 1, 4, 0, 2])
+  const t0 = Date.parse("2026-12-22T09:00:00Z"), h = 3600000
+  const task = { timeSpentSeconds: 99999, timer: { isRunning: true, lastStartedAt: new Date(t0).toISOString() } }
+  // Only this session counts, not the time from before it.
+  assert.equal(M.overdue(task, 2, t0 + 2 * h - 1000), 0)
+  assert.equal(M.overdue(task, 2, t0 + 2 * h), 1)
+  assert.equal(M.overdue(task, 2, t0 + 5 * h), 2)
+  assert.equal(M.overdue(task, 0, t0 + 50 * h), 0)
+  assert.equal(M.overdue(null, 2, t0), 0)
+  assert.equal(M.overdue({ timer: { isRunning: false, lastStartedAt: null } }, 2, t0), 0)
+})

@@ -40,6 +40,7 @@ Item {
   readonly property bool isService: manifest !== null
   property var settings: ({})
   readonly property var jira: jiraLoader.item
+  readonly property var timerAlert: alertLoader.item
 
   function applySettings(next) { settings = next || {} }
 
@@ -202,6 +203,12 @@ Item {
     id: jiraLoader
     active: root.isService
     sourceComponent: Component { Jira { store: root; settings: root.settings } }
+  }
+
+  Loader {
+    id: alertLoader
+    active: root.isService
+    sourceComponent: Component { TimerAlert { store: root } }
   }
 
   Component {

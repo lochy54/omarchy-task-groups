@@ -782,6 +782,17 @@ function runningTask(data) {
   return null
 }
 
+// How long a timer may run before it's called forgotten: 0 is never.
+function alertHours(setting) {
+  return setting === "Off" ? 0 : setting === "1 hour" ? 1 : setting === "4 hours" ? 4 : 2
+}
+
+// How many times that long this session has lasted.
+function overdue(task, hours, nowMs) {
+  if (!task || !task.timer.isRunning || hours <= 0) return 0
+  return Math.max(0, Math.floor((nowMs - Date.parse(task.timer.lastStartedAt)) / (hours * 3600000)) || 0)
+}
+
 // What the bar says beside its icon while a timer runs. show: "Task and time",
 // "Time" or "Off".
 function barLabel(task, show, nowMs) {
