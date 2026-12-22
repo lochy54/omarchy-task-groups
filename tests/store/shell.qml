@@ -31,6 +31,10 @@
 //   jira-odd    answers that make no sense are asked for again only after a wait
 //   jira-meant  a task moved, or an epic called off, while Jira is being asked
 //               is made where it is now, or not at all
+//   jira-edit   a title, then an epic's form, change in Jira first, sending only
+//               what changed; an epic is deleted without the tasks in it
+//   jira-delete nothing is deleted without permission, or before the user has seen
+//               all that goes with it; one with no answer is deleted once
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -534,6 +538,95 @@ ShellRoot {
           && creates().length === 1 && !shell.seen.epic && !a.jira.creator.creating && !a.jira.busy
         shell.finish(good, ["asked=" + shell.seen.asked + " after leaving=" + shell.seen.left + " looked=" + shell.seen.looked
           + " after moving=" + moved.length + " " + (moved[0] || "").slice(-230) + " after calling off=" + creates().length + " busy=" + a.jira.busy])
+      }
+    }
+  }
+
+  // ---- jira-edit
+  property int editStep: 0
+  Timer {
+    interval: 1200
+    repeat: true
+    running: shell.scenario === "jira-edit" && a.ready
+    onTriggered: {
+      shell.editStep++
+      var e = a.jira.editor, s = shell.seen
+      function title() { return Model.find(a.data_.tasks, "jira-11").title }
+      if (shell.editStep === 1) {
+        a.applySettings(shell.jiraSettings)
+      } else if (shell.editStep === 2) {
+        e.retitle("jira-11", "Top  bar")
+        s.before = title()
+      } else if (shell.editStep === 3) {
+        s.after = title()
+        e.retitle("jira-11", "Bad")
+      } else if (shell.editStep === 4) {
+        s.refused = e.titles["jira-11"] ? e.titles["jira-11"].problem + " " + e.titles["jira-11"].detail : ""
+        a.jira.syncNow()     // the search still has the old title
+        e.open("jira-1")
+      } else if (shell.editStep === 6) {
+        s.late = title()
+        s.form = e.editing && e.editing.form ? JSON.stringify(e.editing.form.values) : ""
+        e.save({ name: "Website", assignee: "acc-1", values: { customfield_1: "11" } })
+      } else if (shell.editStep === 7) {
+        s.closed = e.editing === null
+        e.askDelete("jira-1")
+      } else if (shell.editStep === 8) {
+        e.confirmDelete()
+      } else if (shell.editStep === 10) {
+        stop()
+        var puts = shell.fakeRequests("PUT edit"), deletes = shell.fakeRequests("DELETE delete")
+        var good = s.before === "Header" && s.after === "Top bar" && s.late === "Top bar" && s.refused === "rejected Not that one."
+          && s.form === '{"customfield_1":"10"}' && s.closed && puts.length === 3
+          && puts[0].indexOf('/issue/11 {"fields":{"summary":"Top bar"}}') > 0 && puts[2].indexOf('/issue/1 {"fields":{"customfield_1":{"id":"11"}}}') > 0
+          && deletes.length === 1 && deletes[0].indexOf("/issue/1?deleteSubtasks=false") > 0
+          && Model.find(a.data_.groups, "jira-1") === null && e.removal === null && !a.jira.busy
+        shell.finish(good, [JSON.stringify(s), "puts=" + puts.map(function(p) { return p.replace(/^.*issue/, "") }).join(" | "), "deletes=" + deletes.map(function(p) { return p.replace(/^.*issue/, "") }) + " removal=" + JSON.stringify(e.removal) + " busy=" + a.jira.busy])
+      }
+    }
+  }
+
+  // ---- jira-delete
+  property int deleteStep: 0
+  Timer {
+    interval: 1200
+    repeat: true
+    running: shell.scenario === "jira-delete" && a.ready
+    onTriggered: {
+      shell.deleteStep++
+      var e = a.jira.editor, s = shell.seen
+      function deletes() { return shell.fakeRequests("DELETE delete") }
+      if (shell.deleteStep === 1) {
+        a.applySettings(shell.jiraSettings)
+      } else if (shell.deleteStep === 2) {
+        a.jira.pauseUntil = 0
+        e.askDelete("jira-11")
+      } else if (shell.deleteStep === 3) {
+        s.denied = e.removal.problem
+        e.confirmDelete()    // nothing to say yes to
+        e.askDelete("jira-11")
+      } else if (shell.deleteStep === 4) {
+        s.asked = JSON.stringify(e.removal.about ? e.removal.about.subtasks : null) + e.removal.busy
+        e.confirmDelete()
+      } else if (shell.deleteStep === 5) {
+        s.news = JSON.stringify(e.removal.about.subtasks) + e.removal.news + deletes().length
+        // Seconds not sent yet, which go with it.
+        a.apply(Model.toggleTimer(Model.toggleTimer(a.data_, "jira-11", shell.sessionStart), "jira-11", shell.sessionStart + 30000))
+        e.confirmDelete()
+      } else if (shell.deleteStep === 6) {
+        s.unsure = e.removal.problem + deletes().length + (Model.find(a.data_.tasks, "jira-11") !== null)
+        e.confirmDelete()
+      } else if (shell.deleteStep === 7) {
+        s.gone = Model.find(a.data_.tasks, "jira-11") === null && e.removal === null
+        a.jira.pauseUntil = 0
+        a.jira.syncNow()     // the search still finds it
+      } else if (shell.deleteStep === 9) {
+        stop()
+        var all = deletes()
+        var good = s.denied === "denied" && s.asked === '["PRJ-30"]false' && s.news === '["PRJ-30","PRJ-31"]true0' && s.unsure === "unsure1true"
+          && s.gone && all.length === 1 && all[0].indexOf("/issue/11?deleteSubtasks=true") > 0
+          && Model.find(a.data_.tasks, "jira-11") === null && (a.data_.jiraDrafts || []).length === 0 && !a.jira.busy
+        shell.finish(good, [JSON.stringify(s) + " deletes=" + all.length + " drafts=" + (a.data_.jiraDrafts || []).length + " busy=" + a.jira.busy])
       }
     }
   }

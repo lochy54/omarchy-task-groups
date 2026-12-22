@@ -102,6 +102,10 @@ Item {
     problem = ""
     detail = ""
     if (!metas[project + "/epic"]) load(function(done) { askMeta(project, "epic", function(meta, reply) { done(meta ? null : reply) }) })
+    loadPeople(project)
+  }
+
+  function loadPeople(project) {
     if (!people[project]) load(function(done) {
       // Without the list, an epic can still be the user's own.
       function page(at, found) {

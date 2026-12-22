@@ -3,10 +3,11 @@ import Quickshell
 import Quickshell.Io
 import "Model.js" as Model
 import "Create.js" as Create
+import "Edit.js" as Edit
 import "Jira.js" as Jira
 
 // Keeps the Store in step with Jira Cloud, sends the worklogs it queues, and
-// makes the status changes, epics and tasks asked for in the panel.
+// makes the changes, epics and tasks asked for in the panel.
 // Only the plugin's service Store runs one.
 //
 // Every request goes through a helper: sh reads the token file (owner-only)
@@ -51,6 +52,7 @@ Item {
   // Other work for when no request is out: { run(next), fail(problem) }.
   property var jobs: []
   readonly property JiraCreate creator: JiraCreate { jira: root }
+  readonly property JiraEdit editor: JiraEdit { jira: root }
 
   // off: turned off in settings. setup: a setting or the token isn't right.
   readonly property string state: !check.on ? "off"
@@ -85,6 +87,7 @@ Item {
     jobs = []
     change = null
     creator.reset()
+    editor.reset()
     problem = ""
     pauseUntil = 0
     failures = 0
@@ -158,8 +161,9 @@ Item {
         askParents(Jira.missingParents(tasks), function(parents, allParents) {
           askSteps(Jira.projects(tasks), function() {
             var now = Date.now()
-            var next = Jira.sync(store.data_, epics, Jira.withRecent(tasks, recent, now), account, now,
-              { complete: allEpics && allTasks && allParents, steps: steps, parents: parents })
+            var settled = function(issues) { return Edit.settle(issues, editor.edits, now) }
+            var next = Jira.sync(store.data_, settled(epics), settled(Jira.withRecent(tasks, recent, now)), account, now,
+              { complete: allEpics && allTasks && allParents, steps: steps, parents: settled(parents) })
             if (!Model.same(next, store.data_)) store.apply(next)
             lastSync = now
             problem = ""

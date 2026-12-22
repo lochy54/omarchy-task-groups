@@ -27,6 +27,9 @@ Rectangle {
   // What a move being asked about would let Jira have.
   readonly property var sends: !note && view.asking && view.asking.id === item.id
     ? Model.sendsToJira(view.tasksData, item.id, view.asking.place) : null
+  // In Jira: a new title on its way or refused, and the question before deleting.
+  readonly property var retitled: fromJira ? view.titleOf(item.id) : null
+  readonly property var removal: fromJira ? view.removalOf(item.id) : null
   readonly property bool hasCursor: view.cursorId === item.id
   readonly property bool fromJira: !note && !!item.jira
   readonly property bool queued: !note && view.hasQueuedTime(item)
@@ -44,11 +47,13 @@ Rectangle {
   readonly property bool named: parentTask !== null && !nested && view.page !== parentTask.id && !editing
   readonly property real inset: nested ? Style.space(24) : 0
   readonly property var held: note || parentTask ? null : Model.tally(view.tasksData, item.id)
-  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || sends !== null || change !== null)
+  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || sends !== null || removal !== null || change !== null)
 
   implicitHeight: line.height + (picker.active ? picker.height + Style.space(10) : 0)
     + (statusPicker.active ? statusPicker.height + Style.space(10) : 0)
     + (ask.active ? ask.height + Style.space(10) : 0)
+    + (askDelete.active ? askDelete.height + Style.space(10) : 0)
+    + (titleTrouble.active ? titleTrouble.height + Style.space(10) : 0)
     + (trouble.active ? trouble.height + Style.space(10) : 0)
   radius: Style.cornerRadius
   color: view.dragId === item.id ? Util.alpha(accent, 0.12)
@@ -68,7 +73,7 @@ Rectangle {
   }
 
   TapHandler {
-    enabled: !root.editing && !root.fromJira
+    enabled: !root.editing && (!root.fromJira || root.view.editor !== null)
     onDoubleTapped: root.view.edit(root.item.id)
   }
 
@@ -200,12 +205,12 @@ Rectangle {
     // The task, its time or a new status, on its way to Jira.
     Text {
       id: queuedMark
-      visible: (root.moving || (root.queued && !root.running) || (root.create !== null && root.create.problem === "")) && !root.editing
+      visible: (root.moving || (root.retitled !== null && root.retitled.busy) || (root.queued && !root.running) || (root.create !== null && root.create.problem === "")) && !root.editing
       anchors.right: time.visible ? time.left : parent.right
       anchors.rightMargin: time.visible ? Style.space(6) : Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: root.moving ? "󰑓" : "󰔟"
+      text: root.moving || (root.retitled !== null && root.retitled.busy) ? "󰑓" : "󰔟"
       color: Util.alpha(root.fg, 0.55)
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
@@ -244,6 +249,8 @@ Rectangle {
         height: 1
         color: root.accent
       }
+      // Jira takes no longer titles.
+      onTextChanged: if (root.fromJira && length > 255) remove(255, length)
       function start() {
         if (!root.editing) return
         text = root.content
@@ -329,16 +336,16 @@ Rectangle {
           onClicked: root.view.copy(root.content)
         }
         Ui.PanelActionButton {
-          visible: !root.fromJira
+          visible: !root.fromJira || root.view.editor !== null
           iconText: "󰏫"
           tooltipText: root.strings.t("item.edit")
           foreground: root.fg
           onClicked: root.view.edit(root.item.id)
         }
         Ui.PanelActionButton {
-          visible: !root.fromJira
+          visible: !root.fromJira || root.view.editor !== null
           iconText: "󰅖"
-          tooltipText: root.strings.t("item.delete")
+          tooltipText: root.strings.t(root.fromJira ? "delete.open" : "item.delete")
           foreground: root.fg
           hoverColor: Commons.Color.urgent
           onClicked: root.view.remove(root.item.id, root.note)
@@ -399,6 +406,66 @@ Rectangle {
       strings: root.strings
       onPicked: function(option) { root.view.changeStatus(root.item.id, option) }
       onOpenRequested: root.view.openTask(root.item.id)
+    }
+  }
+
+  Loader {
+    id: askDelete
+    active: root.removal !== null
+    anchors.top: statusPicker.active ? statusPicker.bottom : line.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: Style.space(36) + root.inset
+    anchors.rightMargin: Style.space(10)
+    sourceComponent: AskDelete {
+      removal: root.removal || { about: null, busy: false, going: false, news: false, problem: "", detail: "" }
+      epic: false
+      strings: root.strings
+      onAgreed: root.view.editor.confirmDelete()
+      onCancelled: root.view.dontDelete()
+    }
+  }
+
+  // Why a new title isn't in Jira, with what was typed.
+  Loader {
+    id: titleTrouble
+    active: root.retitled !== null && root.retitled.problem !== ""
+    anchors.top: askDelete.active ? askDelete.bottom : statusPicker.active ? statusPicker.bottom : line.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: Style.space(36) + root.inset
+    anchors.rightMargin: Style.space(10)
+    sourceComponent: Column {
+      spacing: Style.space(6)
+
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        text: root.retitled ? root.strings.t("edit.notSaved").arg(root.retitled.title) + " "
+          + root.strings.t((["denied", "gone"].indexOf(root.retitled.problem) >= 0 ? "edit.error." : "create.error.") + root.retitled.problem)
+          + (root.retitled.detail ? " " + root.retitled.detail : "") : ""
+        color: Commons.Color.urgent
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
+      }
+      Row {
+        spacing: Style.space(4)
+
+        Ui.Button {
+          text: root.strings.t("create.retry")
+          bordered: true
+          foreground: root.fg
+          fontSize: Style.font.bodySmall
+          onClicked: root.view.editor.retitle(root.item.id, root.retitled.title)
+        }
+        Ui.Button {
+          text: root.strings.t("setup.cancel")
+          foreground: Util.alpha(root.fg, 0.75)
+          fontSize: Style.font.bodySmall
+          onClicked: root.view.editor.setTitle(root.item.id, null)
+        }
+      }
     }
   }
 

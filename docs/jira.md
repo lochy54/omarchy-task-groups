@@ -5,6 +5,8 @@ How Task Groups works with Jira Cloud, in full. Jira is off until you connect it
 - [Connect it](#connect-it)
 - [What shows up](#what-shows-up)
 - [Creating epics, tasks and subtasks](#creating-epics-tasks-and-subtasks)
+- [Editing](#editing)
+- [Deleting](#deleting)
 - [Changing a status](#changing-a-status)
 - [How your time is logged](#how-your-time-is-logged)
 - [When something's wrong](#when-somethings-wrong)
@@ -42,7 +44,7 @@ omarchy bar set lochy.task-groups jira On
 - **Your subtasks appear under their task.** When you have a subtask of somebody else's task, that task is in the sidebar only, so you can open it and find yours; its epic gets a group too.
 - **The group's tabs are the statuses your tasks have in Jira**, whatever your team calls them.
 - **An epic's group goes away** when the epic is done, or when it's no longer yours and holds none of your tasks. An epic you created here stays until it's done, whoever has it. Tasks not in Jira stay, under No group. Nothing is removed when Jira's answer is incomplete.
-- Groups and tasks from Jira can't be renamed, regrouped or deleted in the panel.
+- Tasks from Jira can't be moved to another group in the panel. You can [edit](#editing) and [delete](#deleting) them.
 
 Task Groups checks Jira every 30 seconds and each time you open the panel.
 
@@ -67,7 +69,28 @@ With Jira on, **New group** has a box, **Create an epic in Jira**:
 
 If Jira requires more fields for a task, the panel asks once and remembers them for that epic. **Keep it here only** is there too. If you delete, move or rename a task before it's been sent, it's created as it is by then, or not at all.
 
-Your team can see what you create, and deleting it is done in Jira. A task waits, with a small hourglass, while Jira can't be reached. When a request gets no answer, Task Groups looks for the epic or task in Jira before trying again, so nothing is made twice.
+Your team can see what you create. A task waits, with a small hourglass, while Jira can't be reached. When a request gets no answer, Task Groups looks for the epic or task in Jira before trying again, so nothing is made twice.
+
+## Editing
+
+**A task's title** changes in its row: press the pencil, double-click it, or press E. Enter saves it in Jira, and the panel shows the new title once Jira has it. If Jira refuses, the old title stays and the panel says why, with what you typed ready to try again.
+
+**Everything else** is in a form. Open an epic, or open a task with the tree icon, and press the pencil beside its key: you get the name, who it's assigned to, and the fields your Jira lets you change, filled in with what they hold now. Only what you change is sent. Fields of a kind the panel can't show, such as long descriptions, are listed so you can change them in Jira.
+
+If you assign it to somebody else it may leave the panel, which follows [what's yours](#what-shows-up).
+
+## Deleting
+
+<img src="images/delete.png" alt="Delete SHOP-31 from Jira, for everyone? It lists the subtasks and the time that would go too" width="560">
+
+The cross on a task from Jira, or the Delete key, deletes it **from Jira, for everyone**. So does the cross at the top of an epic's page or of an open task. It can't be undone, so nothing is deleted until you've read what would go and pressed **Delete from Jira**:
+
+- **a task** goes with its subtasks, whoever has them, and the time logged on them. The panel says how many there are, their keys, how much time, and whose task it is if it isn't yours. Subtasks you kept here only stay, in the epic's group;
+- **an epic** goes alone. Its tasks stay in Jira without an epic, so they leave the panel. Tasks you kept here only stay, under No group.
+
+Task Groups looks at the issue again just before deleting it. If it has new subtasks or was given to somebody else since you were asked, it asks again. You need Jira's permission to delete issues in that project; without it the panel tells you and stops there.
+
+Time not sent yet on what you delete goes with it. If Jira doesn't answer, nothing is sent again by itself: the panel says it isn't sure, and looks first when you try again.
 
 ## Changing a status
 
@@ -116,6 +139,8 @@ The line at the bottom of the sidebar says how Jira is doing; click it for the J
 - when you change a status, what Jira allows and then the change: `GET` and `POST /rest/api/3/issue/<key>/transitions`;
 - when you open the form for a new epic or add a task to one, what can be created: `GET /rest/api/3/project/search`, `GET /rest/api/3/issue/createmeta/<project>/issuetypes` and `/<type>`, and `GET /rest/api/3/user/assignable/search`. The people it lists are never saved;
 - when you create an epic or a task: `POST /rest/api/3/issue`, then `GET` of its status, and `PUT /rest/api/3/issue/<key>/assignee` if the project's form has no assignee. Each one carries an issue property, `task-groups`, holding a random id;
+- when you edit an epic, task or subtask: `PUT /rest/api/3/issue/<id>`, after `GET /rest/api/3/issue/<id>?expand=editmeta` for the form;
+- when you ask to delete one, what would go and whether you may: `GET /rest/api/3/issue/<id>` and `GET /rest/api/3/mypermissions`, and both again after you confirm, then `DELETE /rest/api/3/issue/<id>`;
 - each timer session, the worklog: `POST /rest/api/3/issue/<key>/worklog`, and `GET` of that issue's worklogs when an earlier try may have gone through.
 
 The token you paste goes straight to `~/.config/omarchy-task-groups/jira-token`, created readable only by you. It is read from there only if the file is yours and no one else can read it. It is handed to `curl` on its standard input, like everything else in a request (your email, the address, your comments), so none of it appears in a process list. The token is never written to `shell.json`, `tasks.json` or a log. Each request times out after 15 seconds and reads at most 1 MB. After errors the plugin backs off, up to 10 minutes; after Jira refuses the email or token, it waits until you change one of them.

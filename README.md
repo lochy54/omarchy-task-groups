@@ -27,6 +27,11 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. Engli
 | --- | --- |
 | ![Search results by group, with each task's status](docs/images/search.png) | ![A new group that is also an epic in Jira, with the fields Jira asks for](docs/images/new-epic.png) |
 
+## New in 1.6
+
+- **Edit in Jira**: change a task's title in its row, or open the form for the person it's assigned to and your project's fields.
+- **Delete from Jira**: epics, tasks and subtasks, after the panel has told you what would go with them.
+
 ## New in 1.5
 
 - **Create in Jira**: epics from **New group**, with your project's own fields and the person to assign them to; tasks and subtasks by typing them in an epic's group or in a task from Jira.

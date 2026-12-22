@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import qs.Ui as Ui
 import "Model.js" as Model
 import "Create.js" as Create
+import "Edit.js" as Edit
 import "Jira.js" as Jira
 
 // Groups down the side, the chosen group's tasks beside them, and the running
@@ -52,7 +53,7 @@ Item {
   // The Jira issue this page is about, or "".
   readonly property string pageKey: branch ? (branch.jira ? branch.jira.key : "") : group && group.jira ? group.jira.key : ""
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "jira", "new"].indexOf(chosen) >= 0 || group || branch ? chosen : "all"
+  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "jira", "new"].indexOf(chosen) >= 0 || (chosen === "edit" && editIssue.issue) || group || branch ? chosen : "all"
   // The sidebar's rows, replaced only when they differ: typing a comment
   // changes the data at every key.
   readonly property var newTree: Model.tree(tasksData, branch ? chosen : "")
@@ -87,7 +88,7 @@ Item {
   // comes back when it's emptied.
   readonly property bool searching: searchField.text.trim() !== ""
   readonly property var found: searching ? Model.search(tasksData, searchField.text) : { groups: [], sections: [], notes: [] }
-  readonly property bool guide: page === "guide" || page === "jira" || page === "new" // without tasks
+  readonly property bool guide: page === "guide" || page === "jira" || page === "new" || page === "edit" // without tasks
   readonly property int page_: 100 // rows shown at first, and per "show more"
   property int limit: page_
   // The tabs of this page, and the open one: a page without the tab asked for
@@ -128,8 +129,8 @@ Item {
     return { text: strings.t("jira.connected").arg(tasksData.jiraAccount ? tasksData.jiraAccount.displayName : ""), bad: false }
   }
 
-  // Groups and tasks from Jira follow Jira: they aren't renamed, deleted or
-  // moved here. Their status changes in Jira first, then here.
+  // Groups and tasks from Jira follow Jira: they aren't moved here, and what
+  // the user changes or deletes is changed in Jira first, then here.
   function fromJira(id) {
     var task = Model.find(tasksData.tasks, id)
     return !!(task && task.jira)
@@ -164,6 +165,10 @@ Item {
     commentingId = ""
     searchField.text = ""
     closeChange()
+    if (editor) {
+      editor.cancelDelete()
+      editor.close()
+    }
   }
 
   function focusInput() {
@@ -172,6 +177,7 @@ Item {
       if (root.searching) searchField.forceActiveFocus()
       else if (root.page === "jira") jiraView.focusPage()
       else if (root.page === "new") newGroup.start()
+      else if (root.page === "edit") editIssue.forceActiveFocus()
       else (root.guide ? guideView : input).forceActiveFocus()
     })
   }
@@ -384,7 +390,7 @@ Item {
   }
 
   function remove(id, note) {
-    if (!note && fromJira(id)) return
+    if (!note && fromJira(id)) return askDelete(id)
     leaveRow(id)
     removeWithUndo(note ? Model.removeNote(tasksData, id) : Model.removeTask(tasksData, id))
   }
@@ -415,7 +421,8 @@ Item {
   }
 
   function edit(id) {
-    if (fromJira(id)) return
+    if (fromJira(id) && !editor) return
+    if (editor) editor.setTitle(id, null)
     pickingId = ""
     editingId = id
   }
@@ -427,7 +434,41 @@ Item {
 
   function saveEdit(id, text, note) {
     stopEditing()
+    if (!note && fromJira(id)) return editor ? editor.retitle(id, text) : undefined
     save(note ? Model.editNote(tasksData, id, text) : Model.editTask(tasksData, id, text))
+  }
+
+  // ---- changing and deleting what's in Jira
+
+  readonly property var editor: jira ? jira.editor : null
+
+  // The new title of this row on its way to Jira, or why it didn't get there.
+  function titleOf(id) { return editor ? editor.titles[id] || null : null }
+
+  // The deletion being asked about in this row.
+  function removalOf(id) { return editor && page !== "edit" && editor.removal && editor.removal.id === id ? editor.removal : null }
+
+  function askDelete(id) {
+    if (!editor) return
+    pickingId = ""
+    editingId = ""
+    closeChange()
+    editor.askDelete(id)
+  }
+
+  function dontDelete() {
+    if (editor) editor.cancelDelete()
+    refocus()
+  }
+
+  // The page of an epic, or of a task with subtasks, has a page to change it or
+  // delete it.
+  function openEditor(toDelete) {
+    var id = page
+    if (!editor || !Edit.issueOf(tasksData, id)) return
+    editIssue.issueId = id
+    go("edit")
+    editIssue.start(id, toDelete)
   }
 
   function copy(text) { Quickshell.clipboardText = text }
@@ -507,6 +548,7 @@ Item {
   // Keys that reach here from the input, or while the cursor is on a row.
   Keys.onPressed: function(event) {
     if (event.key === Qt.Key_Escape && root.asking) root.dontMove()
+    else if (event.key === Qt.Key_Escape && root.editor && root.editor.removal && !root.editor.removal.going) root.dontDelete()
     else if (event.key === Qt.Key_Escape) root.closeRequested()
     else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier)) root.goNext(-1)
     else if (event.key === Qt.Key_Tab) root.goNext(1)
@@ -769,6 +811,15 @@ Item {
     onCancelled: root.go("all")
   }
 
+  EditIssue {
+    id: editIssue
+    visible: root.page === "edit"
+    anchors.fill: main
+    store: root.store
+    strings: root.strings
+    onClosed: root.go(issueId)
+  }
+
   Item {
     id: main
     visible: !root.guide
@@ -790,7 +841,7 @@ Item {
         visible: !root.renaming
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.visible ? epicKey.width + openEpic.width + Style.space(8) : 0) - Style.space(20))
+        width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.visible ? epicKey.width + issueActions.width + Style.space(8) : 0) - Style.space(20))
         textFormat: Text.PlainText
         elide: Text.ElideRight
         text: root.group ? root.group.name : root.branch ? Model.cleanLine(root.branch.title, 200) : root.strings.t("view." + root.page)
@@ -814,16 +865,37 @@ Item {
         font.pixelSize: Style.font.bodySmall
       }
 
-      Ui.PanelActionButton {
-        id: openEpic
+      Row {
+        id: issueActions
         visible: epicKey.visible
         anchors.left: epicKey.right
         anchors.leftMargin: Style.space(4)
         anchors.verticalCenter: parent.verticalCenter
-        iconText: "󰏌"
-        tooltipText: root.strings.t(root.branch ? "task.open" : "epic.open")
-        foreground: root.fg
-        onClicked: root.openIssue(epicKey.text)
+        spacing: Style.space(2)
+
+        Ui.PanelActionButton {
+          iconText: "󰏌"
+          tooltipText: root.strings.t(root.branch ? "task.open" : "epic.open")
+          foreground: root.fg
+          onClicked: root.openIssue(epicKey.text)
+        }
+        Ui.PanelActionButton {
+          visible: root.editor !== null
+          opacity: headHover.hovered ? 1 : 0.4
+          iconText: "󰏫"
+          tooltipText: root.strings.t("edit.open")
+          foreground: root.fg
+          onClicked: root.openEditor(false)
+        }
+        Ui.PanelActionButton {
+          visible: root.editor !== null
+          opacity: headHover.hovered ? 1 : 0.4
+          iconText: "󰅖"
+          tooltipText: root.strings.t("delete.open")
+          foreground: root.fg
+          hoverColor: Commons.Color.urgent
+          onClicked: root.openEditor(true)
+        }
       }
 
       Row {

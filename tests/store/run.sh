@@ -5,11 +5,11 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
-    "$here/../../src/Jira.qml" "$here/../../src/Jira.js" "$here/../../src/JiraCreate.qml" "$here/../../src/Create.js" "$work/config/"
+    "$here/../../src/Jira.qml" "$here/../../src/Jira.js" "$here/../../src/JiraCreate.qml" "$here/../../src/Create.js" "$here/../../src/JiraEdit.qml" "$here/../../src/Edit.js" "$work/config/"
   fake=""
   case "$scenario" in jira*)
     fake="$work/jira"
@@ -37,6 +37,23 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
       echo 2 > "$fake/types.wait"
       echo 2 > "$fake/made.wait"
       printf '%s\n' 200 '{"issues":[],"isLast":true}' > "$fake/made"
+    fi
+    # Editing, and a second subtask turning up between the question and the yes.
+    if [ "$scenario" = jira-edit ] || [ "$scenario" = jira-delete ]; then
+      echo 204 > "$fake/edit"
+      printf '%s\n' 400 '{"errors":{"summary":"Not that one."}}' > "$fake/edit.2"
+      printf '%s\n' 200 '{"id":"1","key":"PRJ-1","fields":{"summary":"Website","assignee":{"accountId":"acc-1","displayName":"Luca"},"customfield_1":{"id":"10","value":"Web"}},"editmeta":{"fields":{"summary":{"name":"Summary","required":true,"schema":{"type":"string","system":"summary"},"operations":["set"]},"assignee":{"name":"Assignee","schema":{"type":"user","system":"assignee"},"operations":["set"]},"customfield_1":{"name":"Product","schema":{"type":"option"},"operations":["set"],"allowedValues":[{"id":"10","value":"Web"},{"id":"11","value":"App"}]}}}}' > "$fake/form"
+      printf '%s\n' 200 '{"permissions":{"DELETE_ISSUES":{"havePermission":true}}}' > "$fake/may"
+      if [ "$scenario" = jira-edit ]; then
+        printf '%s\n' 200 '{"id":"1","key":"PRJ-1","fields":{"summary":"Website","subtasks":[{"id":"30","key":"PRJ-30"}]}}' > "$fake/about"
+        echo 204 > "$fake/delete"
+      else
+        printf '%s\n' 200 '{"permissions":{"DELETE_ISSUES":{"havePermission":false}}}' > "$fake/may.1"
+        printf '%s\n' 200 '{"id":"11","key":"PRJ-11","fields":{"summary":"Pay","subtasks":[{"id":"30","key":"PRJ-30"},{"id":"31","key":"PRJ-31"}],"aggregatetimespent":3600}}' > "$fake/about"
+        for n in 1 2; do printf '%s\n' 200 '{"id":"11","key":"PRJ-11","fields":{"summary":"Pay","subtasks":[{"id":"30","key":"PRJ-30"}]}}' > "$fake/about.$n"; done
+        echo 404 > "$fake/about.5"
+        echo TIMEOUT > "$fake/delete.1"
+      fi
     fi
     # A subtask of the user's, in somebody else's task and epic.
     if [ "$scenario" = jira-tree ]; then

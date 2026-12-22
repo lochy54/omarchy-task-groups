@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0 (2026-12-22)
+
+- Edit epics, tasks and subtasks in Jira from the panel: a task's title in its row; the name, the person it's assigned to and your project's fields in a form. Only what you change is sent.
+- Delete epics, tasks and subtasks from Jira. The panel first says what would go: subtasks, logged time, and whose it is. It checks again just before deleting.
+
 ## 1.5.2 (2026-12-21)
 
 - A shorter README with pictures, a page of its own for Jira, and this changelog. The plugin itself hasn't changed.

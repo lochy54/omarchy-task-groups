@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "lochy.task-groups",
   "name": "Task Groups",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "author": "lochy",
   "license": "MIT",
-  "description": "Tasks and subtasks in named groups, with timers, notes and search. Optionally works with Jira Cloud: your epics and tasks with their real statuses, new ones created from the panel, and your time logged for you.",
+  "description": "Tasks and subtasks in named groups, with timers, notes and search. Optionally works with Jira Cloud: your epics and tasks with their real statuses, created, edited and deleted from the panel, and your time logged for you.",
   "kinds": [
     "service",
     "bar-widget"
@@ -35,7 +35,7 @@
           "On"
         ],
         "defaultValue": "Off",
-        "description": "When On, your Jira Cloud epics become groups with your tasks in them; timer sessions are sent as worklogs, and status changes are made in Jira. Easiest to set up from the Jira page in the panel."
+        "description": "When On, your Jira Cloud epics become groups with your tasks in them; timer sessions are sent as worklogs, and what you create, edit or delete in the panel changes in Jira. Easiest to set up from the Jira page in the panel."
       },
       {
         "key": "jiraSite",

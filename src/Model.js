@@ -642,6 +642,20 @@ function clearDrafts(task) {
   delete task.held
 }
 
+// Drops all time and comments not sent yet for these issues, by key, of this
+// site and account.
+function dropTime(d, keys, account) {
+  function goes(o) { return !!o && keys[o.issueKey] === true && !!account && o.site === account.site && o.accountId === account.accountId }
+  d.pendingWorklogs = (d.pendingWorklogs || []).filter(function(w) { return !goes(w) })
+  d.jiraDrafts = (d.jiraDrafts || []).filter(function(k) { return !goes(k) })
+  d.tasks.forEach(function(t) {
+    if (goes(t.draftOf)) setDraft(t, null, 0, "")
+    var held = (t.held || []).filter(function(h) { return !goes(h) })
+    if (held.length > 0) t.held = held
+    else delete t.held
+  })
+}
+
 // Gives a Jira task that's here the draft kept for its issue.
 function regainDraft(d, task) {
   var here = originOf(d, task)
