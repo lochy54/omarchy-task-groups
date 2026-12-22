@@ -248,3 +248,15 @@ test("translations carry the same keys", () => {
   const load = l => Object.keys(JSON.parse(fs.readFileSync(new URL(`../i18n/${l}.json`, import.meta.url)))).sort()
   assert.deepEqual(load("it"), load("en"))
 })
+
+test("the bar shows the running task and its time", () => {
+  const t0 = Date.parse("2026-12-22T09:00:00Z")
+  const task = (title) => ({ title, timeSpentSeconds: 60, timer: { isRunning: true, lastStartedAt: new Date(t0).toISOString() } })
+  assert.equal(M.barLabel(task("Pay\n form"), "Task and time", t0 + 5000), "Pay form  01:05")
+  assert.equal(M.barLabel(task("Pay"), "Time", t0 + 5000), "01:05")
+  assert.equal(M.barLabel(task("Pay"), "Off", t0), "")
+  assert.equal(M.barLabel(null, "Task and time", t0), "")
+  // Cut at 24 characters, never in the middle of one.
+  assert.equal(M.barLabel(task("a".repeat(24)), "Task and time", t0), "a".repeat(24) + "  01:00")
+  assert.equal(M.barLabel(task("a".repeat(22) + "😀bc"), "Task and time", t0), "a".repeat(22) + "😀…  01:00")
+})

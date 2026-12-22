@@ -21,11 +21,24 @@
     "allowMultiple": false,
     "defaultSection": "left",
     "defaults": {
+      "barTimer": "Task and time",
       "jira": "Off",
       "jiraSite": "",
       "jiraEmail": ""
     },
     "schema": [
+      {
+        "key": "barTimer",
+        "type": "enum",
+        "label": "Running timer in the bar",
+        "options": [
+          "Task and time",
+          "Time",
+          "Off"
+        ],
+        "defaultValue": "Task and time",
+        "description": "What shows beside the icon while a timer runs. A bar on the side of the screen shows the icon only."
+      },
       {
         "key": "jira",
         "type": "enum",

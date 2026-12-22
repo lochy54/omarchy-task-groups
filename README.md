@@ -17,10 +17,10 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. Engli
 ## What you get
 
 - **Groups and subtasks**, always in view as a tree. A task can hold others, and opens like a group. Drag a task onto a group to move it.
-- **Timers**: one at a time, along the bottom of the panel, with a comment on what you did.
+- **Timers**: one at a time, with a comment on what you did. The running task and its time show in the bar too.
 - **Search** through tasks, subtasks, groups and notes, finished ones too.
 - **Notes** you can copy with a click.
-- **Undo** for anything you delete, and [keys](#keys) for what you do most.
+- **Undo** for anything you delete, except from Jira, and [keys](#keys) for what you do most.
 - **Jira Cloud, if you want it**: see below.
 
 | Search everything | Start an epic from the panel |
@@ -29,6 +29,7 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. Engli
 
 ## New in 1.6
 
+- **The running task in the bar**, with its time. To show the time only: `omarchy bar set lochy.task-groups barTimer Time`, or `Off` for the icon alone.
 - **Edit in Jira**: change a task's title in its row, or open the form for the person it's assigned to and your project's fields.
 - **Delete from Jira**: epics, tasks and subtasks, after the panel has told you what would go with them.
 

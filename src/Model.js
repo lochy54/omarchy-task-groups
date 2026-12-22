@@ -17,6 +17,7 @@ var JIRA_ID = /^\d{1,20}$/
 var JIRA_SITE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/
 var MAX_STEPS = 30     // Jira statuses kept for an epic's group
 var MAX_COMMENT = 250
+var MAX_BAR = 24        // characters of a title in the bar
 var MAX_DETAIL = 300   // of what Jira says about a task it refused
 var FILL_KEY = /^[A-Za-z][A-Za-z0-9_]{0,60}$/
 var FILL_VALUE = /^[A-Za-z0-9_:.-]{1,128}$/
@@ -779,6 +780,16 @@ function removeNote(data, id) {
 function runningTask(data) {
   for (var i = 0; i < data.tasks.length; i++) if (data.tasks[i].timer.isRunning) return data.tasks[i]
   return null
+}
+
+// What the bar says beside its icon while a timer runs. show: "Task and time",
+// "Time" or "Off".
+function barLabel(task, show, nowMs) {
+  if (!task || show === "Off") return ""
+  var time = clock(spent(task, nowMs))
+  if (show === "Time") return time
+  var title = Array.from(cleanLine(task.title, MAX_TEXT))
+  return (title.length > MAX_BAR ? title.slice(0, MAX_BAR - 1).join("").trim() + "…" : title.join("")) + "  " + time
 }
 
 // Somebody else's task in Jira, here only as the branch the user's subtasks

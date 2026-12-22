@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons as Commons
 import qs.Ui
+import "Model.js" as Model
 
 BarWidget {
   id: root
@@ -12,7 +13,7 @@ BarWidget {
   function close() { panel.close() }
   function toggle() { panel.toggle() }
 
-  implicitWidth: button.implicitWidth
+  implicitWidth: button.implicitWidth + (label.visible ? label.implicitWidth : 0)
   implicitHeight: button.implicitHeight
 
   Commons.Translations { id: catalog; directory: Qt.resolvedUrl("../i18n") }
@@ -24,6 +25,20 @@ BarWidget {
     ? bar.shell.serviceFor(moduleName) : null
   readonly property var taskStore: sharedStore || ownStore.item
   readonly property bool timerRunning: !!taskStore && taskStore.timerRunning
+  readonly property var runningTask: timerRunning ? Model.runningTask(taskStore.data_) : null
+  // A bar on the side has no room for it: there it's in the tooltip only.
+  readonly property string runningText: vertical ? "" : Model.barLabel(runningTask, setting("barTimer", "Task and time"), now)
+  property real now: Date.now()
+
+  onRunningTaskChanged: now = Date.now()
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.runningText !== ""
+    onTriggered: root.now = Date.now()
+  }
+
+  readonly property string tip: runningTask ? catalog.t("bar.running").arg(Model.cleanLine(runningTask.title, 100)) : catalog.t("bar.tooltip")
 
   // The service talks to Jira, with this widget's settings from shell.json.
   function passSettings() {
@@ -53,11 +68,27 @@ BarWidget {
 
   BarIconButton {
     id: button
-    anchors.fill: parent
+    anchors.left: parent.left
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    width: root.vertical ? parent.width : implicitWidth
     bar: root.bar
     text: ""
     active: root.timerRunning
-    tooltipText: root.timerRunning ? catalog.t("bar.running") : catalog.t("bar.tooltip")
+    tooltipText: root.tip
+    onPressed: root.toggle()
+  }
+
+  // The running task and its time.
+  WidgetButton {
+    id: label
+    anchors.left: button.right
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    bar: root.bar
+    text: root.runningText
+    horizontalMargin: 4
+    tooltipText: root.tip
     onPressed: root.toggle()
   }
 

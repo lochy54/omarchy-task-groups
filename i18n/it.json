@@ -1,6 +1,6 @@
 {
   "bar.tooltip": "Attività",
-  "bar.running": "Attività (timer in corso)",
+  "bar.running": "%1 (timer in corso)",
   "view.all": "Tutte",
   "view.none": "Senza gruppo",
   "view.search": "Risultati",
@@ -49,7 +49,7 @@
   },
   "view.guide": "Guida",
   "guide.use.title": "Come si usa",
-  "guide.use.body": "I gruppi sono sulla sinistra: scegline uno per vedere solo le sue attività, e quello che aggiungi finisce lì. Ogni gruppo ha le schede Da fare, In corso e Fatto. Un'attività può contenere sottotask: aprila con l'icona ad albero, o con S, e aggiungili lì. L'albero a sinistra ha le attività di ogni gruppo e i loro sottotask, finché non sono fatti: clicca una voce per andarci, o una freccia per chiudere un ramo. Cerca, in alto a sinistra, trova attività, sottotask, gruppi e note, anche quelli già fatti. Avvia il timer su un'attività per misurarne il tempo: ne gira uno alla volta, sempre visibile in basso. Trascina un'attività su un gruppo, o su un'attività della barra a sinistra, per spostarla. Le note tengono testo veloce da copiare con un clic. Quello che elimini si può recuperare per qualche secondo.",
+  "guide.use.body": "I gruppi sono sulla sinistra: scegline uno per vedere solo le sue attività, e quello che aggiungi finisce lì. Ogni gruppo ha le schede Da fare, In corso e Fatto. Un'attività può contenere sottotask: aprila con l'icona ad albero, o con S, e aggiungili lì. L'albero a sinistra ha le attività di ogni gruppo e i loro sottotask, finché non sono fatti: clicca una voce per andarci, o una freccia per chiudere un ramo. Cerca, in alto a sinistra, trova attività, sottotask, gruppi e note, anche quelli già fatti. Avvia il timer su un'attività per misurarne il tempo: ne gira uno alla volta, sempre visibile in basso e nella barra di Omarchy. Trascina un'attività su un gruppo, o su un'attività della barra a sinistra, per spostarla. Le note tengono testo veloce da copiare con un clic. Quello che elimini si può recuperare per qualche secondo, tranne che da Jira.",
   "guide.keys.title": "Tasti",
   "keys.groups": "Gruppo successivo o precedente",
   "keys.move": "Spostati tra il campo di testo e le attività",
