@@ -117,7 +117,7 @@ Every stop goes to Jira at once, in whole minutes. Less than a minute isn't sent
 
 ## When something's wrong
 
-When Jira needs your attention, or time is waiting to be sent, a line at the bottom of the sidebar says so; click it for Settings, which always says whether Jira is connected.
+The line at the bottom of the sidebar says how Jira is doing; click it for Settings.
 
 | Message | What to do |
 | --- | --- |

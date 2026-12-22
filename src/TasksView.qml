@@ -116,8 +116,7 @@ Item {
   }
   readonly property int refusedCount: Jira.unsendable(tasksData).length
   readonly property int waitingCount: (tasksData.pendingWorklogs || []).length - refusedCount
-  // What the line at the foot of the sidebar says when Jira needs a word, and
-  // whether it's a problem.
+  // What the line at the foot of the sidebar says, and whether it's a problem.
   readonly property var jiraLine: {
     var s = jiraState
     if (s === "off") return { text: "", bad: false }
@@ -125,9 +124,10 @@ Item {
     if (s === "error") return { text: strings.t("jira.error." + jira.problem), bad: true }
     if (refusedCount > 0) return { text: strings.tn("jira.refusedCount", refusedCount).arg(Commons.I18n.formatNumber(refusedCount, 0)), bad: true }
     if (tasksData.jiraQueueFull) return { text: strings.t("jira.queueFull"), bad: true }
+    if (s === "syncing") return { text: strings.t("jira.syncing"), bad: false }
     if (waitingCount > 0) return { text: strings.tn("jira.queue", waitingCount).arg(Commons.I18n.formatNumber(waitingCount, 0)), bad: false }
     if (tasksData.jiraHidden > 0) return { text: strings.tn("jira.hidden", tasksData.jiraHidden).arg(Commons.I18n.formatNumber(tasksData.jiraHidden, 0)), bad: true }
-    return { text: "", bad: false }
+    return { text: strings.t("jira.connected").arg(tasksData.jiraAccount ? tasksData.jiraAccount.displayName : ""), bad: false }
   }
 
   // Groups and tasks from Jira follow Jira: they aren't moved here, and what

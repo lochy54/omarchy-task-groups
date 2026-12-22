@@ -3,7 +3,7 @@
 ## 1.6.0 (2026-12-22)
 
 - While a timer runs, the bar shows the task and its time beside the icon. In Settings it can be the time only, or the icon alone.
-- A **Settings** page in the sidebar, for the bar and for connecting Jira. It takes the place of the Jira page. The line at the foot of the sidebar shows only when Jira needs your attention or time is waiting.
+- A **Settings** page in the sidebar, for the bar and for connecting Jira. It takes the place of the Jira page.
 - Edit epics, tasks and subtasks in Jira from the panel: a task's title in its row; the name, the person it's assigned to and your project's fields in a form. Only what you change is sent.
 - Delete epics, tasks and subtasks from Jira. The panel first says what would go: subtasks, logged time, and whose it is. It checks again just before deleting.
 

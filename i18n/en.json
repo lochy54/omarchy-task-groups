@@ -72,6 +72,8 @@
   "kept.title": "Time not sent yet",
   "kept.about": "From tasks that are no longer here. It goes back on them if they return.",
   "guide.jira.discard": "Discard",
+  "jira.syncing": "Jira: syncing…",
+  "jira.connected": "Jira · %1",
   "jira.queue": {
     "one": "%1 worklog waiting",
     "other": "%1 worklogs waiting"
