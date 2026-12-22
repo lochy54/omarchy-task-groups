@@ -5,7 +5,7 @@ import qs.Ui as Ui
 import "Model.js" as Model
 
 // The widget's settings, saved to shell.json: the timer, the
-// panel, and Jira.
+// panel, updates and Jira.
 Page {
   id: root
 
@@ -81,6 +81,17 @@ Page {
     ]
     value: root.settings.panelSize === "Large" ? "Large" : "Normal"
     onChanged: function(value) { root.save({ panelSize: value }) }
+  }
+
+  Heading { text: root.strings.t("settings.updates") }
+  Body { text: root.strings.t("settings.updates.about") }
+  Choice {
+    options: [
+      { value: "On", label: root.strings.t("settings.updates.on") },
+      { value: "Off", label: root.strings.t("settings.updates.off") }
+    ]
+    value: root.settings.updates === "Off" ? "Off" : "On"
+    onChanged: function(value) { root.save({ updates: value }) }
   }
   Body {
     visible: root.failed

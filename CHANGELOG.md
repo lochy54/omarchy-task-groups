@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0 (2026-12-22)
+
+- The version you have shows at the bottom of the sidebar. When there's a newer one, a button there installs it.
+- To know, the panel asks GitHub when you open it, at most once an hour. You can turn that off in Settings.
+
 ## 1.6.0 (2026-12-22)
 
 - While a timer runs, the bar shows the task and its time beside the icon. In Settings it can be the time only, or the icon alone.

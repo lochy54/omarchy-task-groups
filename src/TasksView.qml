@@ -109,6 +109,7 @@ Item {
   // ---- Jira, run by the shared Store; null with a Store of the widget's own
   readonly property var jira: store && store.jira ? store.jira : null
   readonly property string jiraState: jira ? jira.state : "off"
+  readonly property var updates: store && store.updates ? store.updates : null
   readonly property var queuedKeys: {
     var keys = {}
     ;(tasksData.pendingWorklogs || []).forEach(function(w) { if (w.problem === "") keys[w.issueKey] = true })
@@ -771,6 +772,36 @@ Item {
             root.go("settings")
           }
         }
+      }
+
+      Text {
+        visible: root.updates !== null && root.updates.version !== ""
+        width: parent.width
+        leftPadding: Style.space(10)
+        rightPadding: Style.space(6)
+        topPadding: Style.space(4)
+        bottomPadding: Style.space(4)
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        text: !root.updates ? "" : root.updates.stage === "failed" ? root.strings.t("update.failed").arg("omarchy plugin update " + root.updates.id)
+          : root.strings.t("update.version").arg(root.updates.version)
+        color: root.updates && root.updates.stage === "failed" ? Commons.Color.urgent : Util.alpha(root.fg, 0.55)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
+      }
+
+      Ui.Button {
+        visible: root.updates !== null && root.updates.offer !== ""
+        enabled: visible && root.updates.stage !== "updating"
+        width: parent.width
+        leftAlign: true
+        bordered: true
+        selected: true
+        iconText: "󰚰"
+        iconSize: Style.font.body
+        foreground: root.fg
+        text: !root.updates ? "" : root.updates.stage === "updating" ? root.strings.t("update.updating") : root.strings.t("update.go").arg(root.updates.offer)
+        onClicked: root.updates.install()
       }
     }
   }

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "lochy.task-groups",
   "name": "Task Groups",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "author": "lochy",
   "license": "MIT",
   "description": "Tasks and subtasks in named groups, with notes, search and timers that show in the bar. Optionally works with Jira Cloud: your epics and tasks with their real statuses, created, edited and deleted from the panel, and your time logged for you.",
@@ -24,6 +24,7 @@
       "barTimer": "Task and time",
       "timerAlert": "2 hours",
       "panelSize": "Normal",
+      "updates": "On",
       "jira": "Off",
       "jiraSite": "",
       "jiraEmail": ""
@@ -64,6 +65,17 @@
         ],
         "defaultValue": "Normal",
         "description": "How large the panel is. It never goes past the screen's edges."
+      },
+      {
+        "key": "updates",
+        "type": "enum",
+        "label": "Look for updates",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "defaultValue": "On",
+        "description": "Asks GitHub for a newer version when you open the panel, at most once an hour. Nothing is installed until you press Update."
       },
       {
         "key": "jira",

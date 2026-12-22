@@ -51,7 +51,11 @@ BarWidget {
   }
   onSharedStoreChanged: passSettings()
   onSettingsChanged: passSettings()
-  onOpenedChanged: if (opened && sharedStore && sharedStore.jira) sharedStore.jira.syncNow()
+  onOpenedChanged: {
+    if (!opened || !sharedStore) return
+    if (sharedStore.jira) sharedStore.jira.syncNow()
+    if (sharedStore.updates) sharedStore.updates.look()
+  }
 
   // The service can register after the widget, so wait for it a moment.
   Timer {

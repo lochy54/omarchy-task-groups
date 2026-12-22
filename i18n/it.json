@@ -49,7 +49,7 @@
   },
   "view.guide": "Guida",
   "guide.use.title": "Come si usa",
-  "guide.use.body": "I gruppi sono sulla sinistra: scegline uno per vedere solo le sue attività, e quello che aggiungi finisce lì. Ogni gruppo ha le schede Da fare, In corso e Fatto. Un'attività può contenere sottotask: aprila con l'icona ad albero, o con S, e aggiungili lì. L'albero a sinistra ha le attività di ogni gruppo e i loro sottotask, finché non sono fatti: clicca una voce per andarci, o una freccia per chiudere un ramo. Cerca, in alto a sinistra, trova attività, sottotask, gruppi e note, anche quelli già fatti. Avvia il timer su un'attività per misurarne il tempo: ne gira uno alla volta, sempre visibile in basso e nella barra di Omarchy (cosa mostra la barra si sceglie in Impostazioni). Se lasci un timer attivo per 2 ore, una notifica ti avvisa; in Impostazioni puoi cambiarlo, e ingrandire questo pannello. Trascina un'attività su un gruppo, o su un'attività della barra a sinistra, per spostarla. Le note tengono testo veloce da copiare con un clic. Quello che elimini si può recuperare per qualche secondo, tranne che da Jira.",
+  "guide.use.body": "I gruppi sono sulla sinistra: scegline uno per vedere solo le sue attività, e quello che aggiungi finisce lì. Ogni gruppo ha le schede Da fare, In corso e Fatto. Un'attività può contenere sottotask: aprila con l'icona ad albero, o con S, e aggiungili lì. L'albero a sinistra ha le attività di ogni gruppo e i loro sottotask, finché non sono fatti: clicca una voce per andarci, o una freccia per chiudere un ramo. Cerca, in alto a sinistra, trova attività, sottotask, gruppi e note, anche quelli già fatti. Avvia il timer su un'attività per misurarne il tempo: ne gira uno alla volta, sempre visibile in basso e nella barra di Omarchy (cosa mostra la barra si sceglie in Impostazioni). Se lasci un timer attivo per 2 ore, una notifica ti avvisa; in Impostazioni puoi cambiarlo, e ingrandire questo pannello. Trascina un'attività su un gruppo, o su un'attività della barra a sinistra, per spostarla. Le note tengono testo veloce da copiare con un clic. La versione è in fondo alla barra a sinistra; quando ne esce una nuova, lì compare il tasto per installarla. Quello che elimini si può recuperare per qualche secondo, tranne che da Jira.",
   "guide.keys.title": "Tasti",
   "keys.groups": "Gruppo successivo o precedente",
   "keys.move": "Spostati tra il campo di testo e le attività",
@@ -226,5 +226,15 @@
   "create.error.type": "Questo progetto non ha epic.",
   "create.error.projects": "Non puoi creare nulla in nessun progetto di questo Jira.",
   "create.error.full": "Hai 50 gruppi, il massimo possibile. Prima eliminane uno.",
-  "input.epic": "Nuova attività in %1, creata su Jira"
+  "input.epic": "Nuova attività in %1, creata su Jira",
+  "settings.updates": "Aggiornamenti",
+  "settings.updates.about": "Quando apri il pannello, chiede a GitHub se c'è una versione nuova, al massimo una volta all'ora. Se c'è, un tasto in fondo alla barra a sinistra la installa. Niente si installa da solo.",
+  "settings.updates.on": "Cercali",
+  "settings.updates.off": "Non cercarli",
+  "update.version": "Versione %1",
+  "update.go": "Aggiorna alla %1",
+  "update.updating": "Aggiornamento…",
+  "update.failed": "Aggiornamento non riuscito. In un terminale, questo dice perché: %1",
+  "update.done": "Task Groups %1",
+  "update.done.body": "Aggiornato."
 }

@@ -37,6 +37,9 @@
 //               all that goes with it; one with no answer is deleted once
 //   alert       a timer running for hours is told once each time they go by, with
 //               a title that can't pass for markup or an option
+//   update      a newer version is found once and offered, unless turned off; it
+//               isn't installed while an edit is unsaved, a failure is told, and
+//               an update outlives the plugin it reloads (run.sh checks)
 //   jira-switch a worklog made for one site is never sent to another
 import QtQuick
 import Quickshell
@@ -53,7 +56,7 @@ ShellRoot {
   Store {
     id: a
     // The service is the Store the shell hands a manifest to.
-    manifest: shell.scenario.indexOf("jira") === 0 || shell.scenario === "alert" ? ({ id: "lochy.task-groups" }) : null
+    manifest: shell.scenario.indexOf("jira") === 0 || ["alert", "update"].indexOf(shell.scenario) >= 0 ? ({ id: "lochy.task-groups", version: "1.6.0" }) : null
   }
   Store { id: b }
   Store { id: c }
@@ -703,6 +706,47 @@ ShellRoot {
       var title = "|--exec &lt;b&gt;Pay&lt;/b&gt; &amp; go|"
       shell.finish(lines.length === 2 && lines.every(function(l) { return l.indexOf(title) > 0 })
         && / 2 /.test(lines[0]) && / 6 /.test(lines[1]), lines)
+    }
+  }
+
+  // ---- update
+  Timer {
+    property int step: 0
+    property var seen: []
+    interval: 1000
+    repeat: true
+    running: shell.scenario === "update" && a.ready
+    onTriggered: {
+      var u = a.updates
+      switch (step++) {
+      case 0:
+        u.texts = Quickshell.env("TG_I18N")
+        a.applySettings({ updates: "Off" })
+        u.look()                              // not wanted
+        a.applySettings({})
+        u.look()
+        break
+      case 1:
+        seen.push(u.offer === "1.7.0")
+        u.look()                              // too soon
+        a.applySettings({ updates: "Off" })
+        seen.push(u.offer === "")
+        a.applySettings({})
+        a.dirty = true
+        u.install()
+        break
+      case 2:
+        seen.push(u.stage === "updating")
+        a.dirty = false
+        break
+      case 3:
+        seen.push(u.stage === "failed")
+        u.install()
+        break
+      case 4:
+        seen.push(u.stage === "updating")
+        shell.finish(seen.every(function(ok) { return ok }), [JSON.stringify(seen)])
+      }
     }
   }
 

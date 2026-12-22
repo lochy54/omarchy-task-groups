@@ -12,7 +12,7 @@ omarchy plugin add https://github.com/lochy54/omarchy-task-groups.git --enable
 
 Click the checklist icon in the bar, type a task and press Enter. Hover over a task to time, move, edit or delete it, or to open its subtasks. **Guide**, at the bottom of the sidebar, explains the rest.
 
-Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. English and Italian, following Omarchy's language.
+Needs Omarchy 4.5 or newer. Jira also uses `curl`, and updates `git`; Omarchy includes both. English and Italian, following Omarchy's language.
 
 ## What you get
 
@@ -27,6 +27,13 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. Engli
 | --- | --- |
 | ![Search results by group, with each task's status](docs/images/search.png) | ![A new group that is also an epic in Jira, with the fields Jira asks for](docs/images/new-epic.png) |
 
+## New in 1.7
+
+- **The version you have**, at the bottom of the sidebar.
+- **An Update button** there when a newer one is out: [how it works](#updates).
+
+<img src="docs/images/settings.png" alt="Settings, with the version and the Update button at the bottom of the sidebar" width="560">
+
 ## New in 1.6
 
 - **The running task in the bar**, with its time. In **Settings** you can have the time only, or the icon alone.
@@ -34,17 +41,6 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, which Omarchy includes. Engli
 - **A Settings page**: what the bar shows, the notification, a larger panel, and connecting Jira, which had a page of its own.
 - **Edit in Jira**: change a task's title in its row, or open the form for the person it's assigned to and your project's fields.
 - **Delete from Jira**: epics, tasks and subtasks, after the panel has told you what would go with them.
-
-<img src="docs/images/settings.png" alt="Settings: what the bar shows while a timer runs, when to be told about one left running, the panel's size, and Jira" width="560">
-
-## New in 1.5
-
-- **Create in Jira**: epics from **New group**, with your project's own fields and the person to assign them to; tasks and subtasks by typing them in an epic's group or in a task from Jira.
-- **You're asked first** when you move a task of your own to an epic: create it in Jira too, or keep it here only.
-- **Subtasks**, yours and Jira's, and a tree of everything in the sidebar.
-- **Search**, with Ctrl+F.
-- **Time goes to Jira as soon as a timer stops**, in whole minutes.
-- **A larger panel.**
 
 Earlier versions are in the [changelog](CHANGELOG.md).
 
@@ -80,10 +76,15 @@ Jira is off until you connect it. Open **Settings** at the bottom of the sidebar
 | Ctrl+Z | Undo a deletion |
 | Shift+Enter | New line while typing |
 
+## Updates
+
+The version you have is at the bottom of the sidebar. When there's a newer one, a button there installs it with Omarchy's own command, `omarchy plugin update lochy.task-groups --yes`. Like that command, it takes the newest code from this repository; the button only shows when that code is a published version. Nothing is installed until you press it.
+
 ## Data and privacy
 
 - **Your tasks are kept on your computer**, in `~/.local/share/omarchy-task-groups/tasks.json`.
-- **With Jira off, the plugin makes no network requests.** With Jira on, it contacts only `https://<your site>.atlassian.net`: [every request is listed here](docs/jira.md#what-it-asks-jira).
+- **Updates**: when you open the panel, at most once an hour, it asks GitHub for this repository's versions (`git ls-remote`). It sends nothing about you or your tasks, and you can turn it off in Settings.
+- **Jira**: with Jira off, that's the only network request. With Jira on, it also contacts `https://<your site>.atlassian.net`, and nothing else: [every request is listed here](docs/jira.md#what-it-asks-jira).
 - **Your token** is kept in `~/.config/omarchy-task-groups/jira-token`, readable only by you. It's never written to a log or to Omarchy's settings, and never appears in a process list.
 
 The plugin's service owns the tasks file, and the bar on every monitor shares it. Every save is a read-modify-write under a lock (`tasks.lock`, next to the file), so a writer never replaces a version it hasn't read. The file is read by a helper process, never by blocking the shell. If a save fails (a full disk, a read-only folder), your changes stay in the panel, a message says so, and saving is retried every few seconds.
@@ -109,7 +110,8 @@ node --test tests/
 In a graphical session, `tests/store/run.sh` runs the real store in Quickshell, on scratch data:
 
 - **the tasks file**: several bars saving at once, a save that fails, files and edits past the limits;
-- **Jira**, against a stand-in: syncing, creating, changing statuses and logging time; and what happens when a request gets no answer, a token is refused, the site changes halfway, or a task changes while Jira is being asked.
+- **Jira**, against a stand-in: syncing, creating, changing statuses and logging time; and what happens when a request gets no answer, a token is refused, the site changes halfway, or a task changes while Jira is being asked;
+- **updates**, against stand-ins: what is offered, a failed update, and one that outlives the plugin it reloads.
 
 The top of [`tests/store/shell.qml`](tests/store/shell.qml) says what each run checks.
 

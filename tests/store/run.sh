@@ -5,18 +5,23 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete alert}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete alert update}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
-    "$here/../../src/Jira.qml" "$here/../../src/Jira.js" "$here/../../src/JiraCreate.qml" "$here/../../src/Create.js" "$here/../../src/JiraEdit.qml" "$here/../../src/Edit.js" "$here/../../src/TimerAlert.qml" "$work/config/"
+    "$here/../../src/Jira.qml" "$here/../../src/Jira.js" "$here/../../src/JiraCreate.qml" "$here/../../src/Create.js" "$here/../../src/JiraEdit.qml" "$here/../../src/Edit.js" "$here/../../src/TimerAlert.qml" "$here/../../src/Updates.qml" "$here/../../src/Updates.js" "$work/config/"
   # What TimerAlert needs: the shell's Commons, the texts, and a stand-in for
   # the command that notifies, which writes down what it was given.
   ln -s "${OMARCHY_PATH:-/usr/share/omarchy}/shell/Commons" "$work/config/Commons"
   cp -r "$here/../../i18n" "$work/i18n"
   mkdir "$work/bin"
-  printf '#!/bin/sh\nprintf "%%s|" "$@" >> "%s/told"\necho >> "%s/told"\n' "$work" "$work" > "$work/bin/omarchy-notification-send"
-  chmod +x "$work/bin/omarchy-notification-send"
+  printf '#!/bin/sh\nline=$(printf "%%s|" "$@")\necho "$line" >> "%s/told"\n' "$work" > "$work/bin/omarchy-notification-send"
+  # Stand-ins for git, which finds 1.7.0, and for Omarchy's update command,
+  # which fails the first time. The second time it outlives the shell.
+  sha=1111111111111111111111111111111111111111
+  printf '#!/bin/sh\necho "$@" >> "%s/asked"\nprintf "%%s\\tHEAD\\n%%s\\trefs/tags/v1.7.0\\n" %s %s\n' "$work" "$sha" "$sha" > "$work/bin/git"
+  printf '#!/bin/sh\necho "$@" >> "%s/ran"\n[ "$(wc -l < "%s/ran")" -gt 1 ] || exit 1\nsleep 3\n' "$work" "$work" > "$work/bin/omarchy-plugin-update"
+  chmod +x "$work/bin/"*
   fake=""
   case "$scenario" in jira*)
     fake="$work/jira"
@@ -95,6 +100,13 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
     token="$work/confighome/omarchy-task-groups/jira-token"
     echo "  token file: mode $(stat -c %a "$token"), files beside it: $(($(ls -A "$(dirname "$token")" | wc -l) - 1))"
     [ "$(stat -c %a "$token")" = 600 ] && [ "$(cat "$token")" = pasted-test-token-9876543210 ] || status=1
+  fi
+  if [ "$scenario" = update ]; then
+    sleep 3
+    echo "  asked: $(cat "$work/asked")"
+    echo "  told: $(cat "$work/told" 2>/dev/null)"
+    [ "$(wc -l < "$work/asked")" = 1 ] && [ "$(sort -u "$work/ran")" = "lochy.task-groups --yes" ] && [ "$(wc -l < "$work/ran")" = 2 ] \
+      && grep -q "|Task Groups 1.7.0|" "$work/told" || status=1
   fi
   chmod -R u+w "$work"
   rm -rf "$work"

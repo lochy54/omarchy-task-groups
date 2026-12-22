@@ -131,7 +131,7 @@ The line at the bottom of the sidebar says how Jira is doing; click it for Setti
 
 ## What it asks Jira
 
-**With Jira off, the plugin makes no network requests.** With Jira on, it contacts only `https://<your site>.atlassian.net`, over HTTPS, and nothing else (links you click open in your browser):
+**With Jira off, the plugin never contacts Jira.** With Jira on, it contacts only `https://<your site>.atlassian.net` for it, over HTTPS (links you click open in your browser):
 
 - once per session, who you are: `GET /rest/api/3/myself`;
 - every 30 seconds and when you open the panel, your epics and tasks: `POST /rest/api/3/search/jql` (a search, which changes nothing), and the tasks your subtasks are in when they're somebody else's: `POST /rest/api/3/issue/bulkfetch` (which only reads);

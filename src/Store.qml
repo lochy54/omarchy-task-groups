@@ -41,6 +41,7 @@ Item {
   property var settings: ({})
   readonly property var jira: jiraLoader.item
   readonly property var timerAlert: alertLoader.item
+  readonly property var updates: updatesLoader.item
 
   function applySettings(next) { settings = next || {} }
 
@@ -209,6 +210,12 @@ Item {
     id: alertLoader
     active: root.isService
     sourceComponent: Component { TimerAlert { store: root } }
+  }
+
+  Loader {
+    id: updatesLoader
+    active: root.isService
+    sourceComponent: Component { Updates { store: root } }
   }
 
   Component {
