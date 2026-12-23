@@ -70,7 +70,7 @@ With Jira on, **New group** has a box, **Create an epic in Jira**:
 - **Keep it here only** moves it, and Jira never gets its title. The time and comments you add to it still go on the epic, or on the task it's in.
 - **Cancel** leaves it where it was.
 
-Under the type are the other fields Jira has for it, such as product, customer or priority, with Jira's own choices; required ones come first, marked *. Fill in what you want and press Enter. They stay filled in for the next task until you go to another page.
+Under the type, in a line, are the fields your site added to it in Jira, such as product or customer, with their choices, and any that's required, marked *. The others, such as priority, are in the [edit form](#editing) once it's created; long texts, such as the description, are changed in Jira. Fill in what you want and press Enter. They stay filled in for the next task until you go to another page.
 
 If a required one is missing, it turns red and the task isn't added yet. If Jira asks for more only once it's been sent, the panel asks under the task and remembers it for that epic; for a task in no epic it asks each time, with your last answers filled in. **Keep it here only** is there too. If you delete, move or rename a task before it's been sent, it's created as it is by then, or not at all.
 

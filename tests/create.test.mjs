@@ -261,3 +261,11 @@ test("the form starts with Jira's usual choices, then what's known", () => {
   const v = C.startOf(m, { customfield_1: "10" })
   assert.deepEqual(plain(v), { priority: "3", customfield_1: "10" })
 })
+
+test("a new task asks only what's required and the site's own fields", () => {
+  const flag = field("customfield_8", "Flagged", { type: "array", items: "option" }, { allowedValues: [{ id: "80", value: "Impediment" }] })
+  const ids = list => plain(C.quick(C.meta("2", list).fields)).map(f => f.id)
+  // Not the priority, the due date or the labels, nor long notes or the flag.
+  assert.deepEqual(ids(META.concat([flag])), ["customfield_1", "customfield_2", "customfield_3", "customfield_5", "customfield_6"])
+  assert.deepEqual(ids([{ ...META.find(f => f.fieldId === "duedate"), required: true }, { ...flag, required: true }]), ["duedate", "customfield_8"])
+})

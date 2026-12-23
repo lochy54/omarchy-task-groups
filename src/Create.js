@@ -279,6 +279,15 @@ function valueFor(field, raw) {
   return text
 }
 
+// The fields to ask for while a task is typed: the required ones and those the
+// site added itself, but for long texts and Jira's flag (a list with a single
+// choice). The rest can wait.
+function quick(fields) {
+  return fields.filter(function(f) {
+    return f.required || (/^customfield_/.test(f.id) && f.kind !== "long" && !(f.kind === "many" && f.options.length === 1))
+  })
+}
+
 // The values to start a form with: Jira's usual choices, then what's known.
 function startOf(meta, known) {
   var out = {}

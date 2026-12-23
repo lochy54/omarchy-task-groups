@@ -167,12 +167,12 @@ Item {
     return type ? Object.assign({ "for": where.project + "/" + where.kind }, type) : null
   }
 
-  // The fields Jira has for what's being typed, besides its title. They start
+  // The fields asked for what's being typed, besides its title. They start
   // with its usual choices, the last answers and what the epic's group remembers.
   readonly property var makesType: pickedType(makes)
   readonly property string makesKey: makes && makesType ? jira.creator.metaKey(makes.project, makes.kind, makesType.id) : ""
   readonly property var makesMeta: makesKey ? jira.creator.metas[makesKey] || null : null
-  readonly property var makesFields: makesMeta ? makesMeta.fields : []
+  readonly property var makesFields: makesMeta ? Create.quick(makesMeta.fields) : []
   onMakesKeyChanged: if (makesKey && shown) jira.creator.needTaskMeta(makes.project, makes.kind, makesType.id)
   readonly property var remembered: home && home.jira && home.jira.fill ? home.jira.fill : {}
   property var typed: ({})           // what the user put in, by field id
@@ -354,8 +354,9 @@ Item {
       // Jira wouldn't take it like this.
       fieldsWrong = Create.wrong(makesFields, fieldValues)
       if (fieldsWrong.length > 0) return false
-      fill = {}
-      makesFields.forEach(function(f) { if (fieldValues[f.id] !== undefined) fill[f.id] = fieldValues[f.id] })
+      // The ones that aren't shown still follow the epic.
+      fill = Object.assign({}, remembered)
+      makesFields.forEach(function(f) { fill[f.id] = fieldValues[f.id] === undefined ? "" : fieldValues[f.id] })
     }
     status = "todo"
     var id = Model.newId()

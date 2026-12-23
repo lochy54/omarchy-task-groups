@@ -47,7 +47,8 @@ Flickable {
 
     FieldForm {
       width: parent.width
-      columns: width > Style.space(500) ? 3 : 2
+      columns: Math.min(Math.max(2, root.fields.length), width > Style.space(500) ? 3 : 2)
+      compact: true
       fields: root.fields
       strings: root.strings
       values: root.values
