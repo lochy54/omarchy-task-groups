@@ -13,6 +13,7 @@ Item {
   required property var store
   property string issueId: ""        // the group's or the task's id here, or "" for none
   signal closed()
+  signal refused(string fieldId)     // not saved: this field isn't filled in right
 
   readonly property var editor: store && store.jira ? store.jira.editor : null
   readonly property var creator: store && store.jira ? store.jira.creator : null
@@ -30,7 +31,9 @@ Item {
   property var values: ({})          // by field id, and who it's for under "assignee"
   property var wrong: []
   property bool nameWrong: false
-  property bool fresh: false         // just filled in, not typed in yet
+  property bool renamed: false       // the name isn't Jira's any more: it was typed in
+  property bool fresh: false         // just opened: the title takes the focus
+  property bool sending: false       // Enter came before the form did
 
   // Those who can have it, and whoever has it now.
   readonly property string project: issue ? Jira.project(issue.key) : ""
@@ -58,10 +61,17 @@ Item {
 
   function open(id) {
     if (!editor) return
-    issueId = id
     filled = null
     wrong = []
     nameWrong = false
+    renamed = false
+    sending = false
+    var it = Edit.issueOf(store.data_, id)
+    name = it ? it.title : ""
+    type = ""
+    values = {}
+    fresh = true
+    issueId = id       // last: the title shows with what is set above
     editor.open(id)
   }
 
@@ -77,10 +87,20 @@ Item {
   onFormChanged: {
     if (!form || form === filled) return
     filled = form
-    name = form.name
-    fresh = true
+    if (!renamed) name = form.name
     type = form.type
     values = Object.assign({ assignee: form.assignee }, form.values)
+    if (!sending) return
+    sending = false
+    submit()
+  }
+  onProblemChanged: if (problem !== "") sending = false
+
+  function setName(text) {
+    if (text === name) return
+    name = text
+    renamed = true
+    nameWrong = false
   }
 
   function setType(id) {
@@ -100,11 +120,13 @@ Item {
   }
 
   function submit() {
+    if (form === null && busy) sending = true
     if (!ready || busy) return
     nameWrong = Edit.cleanTitle(name) === ""
     var now = { name: name, assignee: values.assignee, values: values, type: type }
     wrong = Edit.wrong(form, now).concat(target ? Edit.missing(asked.fields, values) : [])
     if (!nameWrong && wrong.length === 0) editor.save(now, target)
+    else if (!nameWrong) refused(wrong[0])
   }
 
   Connections {

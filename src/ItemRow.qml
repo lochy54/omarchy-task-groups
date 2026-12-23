@@ -22,7 +22,8 @@ Rectangle {
   readonly property string content: note ? item.text : item.title
   readonly property bool done: !note && item.status === "done"
   readonly property bool running: !note && item.timer.isRunning
-  readonly property bool editing: view.editingId === item.id
+  // Its title is typed right in the row; from Jira, the rest is under it.
+  readonly property bool editing: view.editingId === item.id || changing
   readonly property bool picking: !note && view.pickingId === item.id
   // What a move being asked about would let Jira have.
   readonly property var sends: !note && view.asking && view.asking.id === item.id
@@ -50,7 +51,7 @@ Rectangle {
   readonly property bool named: parentTask !== null && !nested && view.page !== parentTask.id && !editing
   readonly property real inset: nested ? Style.space(24) : 0
   readonly property var held: note || parentTask ? null : Model.tally(view.tasksData, item.id)
-  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || sends !== null || removal !== null || change !== null || changing)
+  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || sends !== null || removal !== null || change !== null)
 
   implicitHeight: line.height + (picker.active ? picker.height + Style.space(10) : 0)
     + (statusPicker.active ? statusPicker.height + Style.space(10) : 0)
@@ -264,25 +265,48 @@ Rectangle {
       background: Rectangle {
         y: parent.height + Style.space(2)
         height: 1
-        color: root.accent
+        color: root.changing && root.view.draft.nameWrong ? Commons.Color.urgent : root.accent
       }
-      // Jira takes no longer titles.
-      onTextChanged: if (root.fromJira && length > 255) remove(255, length)
+      onTextChanged: {
+        // Jira takes no longer titles.
+        if (root.fromJira && length > 255) return remove(255, length)
+        if (root.changing && started) root.view.draft.setName(text)
+      }
+      property bool started: false
       function start() {
+        started = false
         if (!root.editing) return
-        text = root.content
+        text = root.changing ? root.view.draft.name : root.content
+        started = true
+        // Drawn again, it leaves the focus alone: what was being typed under it
+        // mustn't end up here.
+        if (root.changing && !root.view.draft.fresh) return
         forceActiveFocus()
         cursorPosition = length
+        if (root.changing) Qt.callLater(function() { root.view.draft.fresh = false })
+      }
+      Connections {
+        target: root.changing ? root.view.draft : null
+        function onNameChanged() {
+          if (!editor.started || editor.text === root.view.draft.name) return
+          editor.text = root.view.draft.name
+          editor.cursorPosition = editor.length
+        }
       }
       onVisibleChanged: start()
       Component.onCompleted: start()
       Keys.onPressed: function(event) {
         if (event.key === Qt.Key_Escape) {
           event.accepted = true
-          root.view.stopEditing()
+          if (root.changing) root.view.closeEditor()
+          else root.view.stopEditing()
         } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
           event.accepted = true
-          root.view.saveEdit(root.item.id, text, root.note)
+          if (root.changing) root.view.draft.submit()
+          else root.view.saveEdit(root.item.id, text, root.note)
+        } else if (root.changing && event.key === Qt.Key_Tab && editForm.item) {
+          event.accepted = true
+          editForm.item.enter()
         }
       }
     }
@@ -356,7 +380,7 @@ Rectangle {
           visible: !root.fromJira || root.view.editor !== null
           iconText: "󰏫"
           tooltipText: root.strings.t(root.fromJira ? "edit.open" : "item.edit")
-          foreground: root.changing ? root.accent : root.fg
+          foreground: root.fg
           onClicked: root.view.change(root.item.id)
         }
         Ui.PanelActionButton {
@@ -442,6 +466,8 @@ Rectangle {
     sourceComponent: EditForm {
       draft: root.view.draft
       strings: root.strings
+      tint: root.tint
+      onDone: editor.forceActiveFocus()
       onCancelled: root.view.closeEditor()
       onPopupOpened: function(item) { root.view.makeRoom(item) }
     }

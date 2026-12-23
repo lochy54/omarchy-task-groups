@@ -353,7 +353,10 @@ Item {
     if (makes && makesMeta) {
       // Jira wouldn't take it like this.
       fieldsWrong = Create.wrong(makesFields, fieldValues)
-      if (fieldsWrong.length > 0) return false
+      if (fieldsWrong.length > 0) {
+        typePicker.enter(fieldsWrong[0])
+        return false
+      }
       // The ones that aren't shown still follow the epic.
       fill = Object.assign({}, remembered)
       makesFields.forEach(function(f) { fill[f.id] = fieldValues[f.id] === undefined ? "" : fieldValues[f.id] })
@@ -569,8 +572,8 @@ Item {
     refocus()
   }
 
-  // All that can be changed in Jira, in a form under its row, or under the
-  // title of its own page.
+  // All that can be changed in Jira: the title right where it's shown, in its
+  // row or at the top of its own page, and the rest in a line under it.
   readonly property alias draft: draft
   function openEditor(id) {
     if (draft.issueId === id) return closeEditor()
@@ -585,7 +588,8 @@ Item {
     draft.close()
     refocus()
   }
-  readonly property bool changingPage: !searching && (draft.issueId === page || removalOf(page) !== null)
+  readonly property bool draftingPage: !searching && draft.issueId === page
+  readonly property bool changingPage: draftingPage || (!searching && removalOf(page) !== null)
 
   function copy(text) { Quickshell.clipboardText = text }
 
@@ -1000,7 +1004,7 @@ Item {
 
       Text {
         id: heading
-        visible: !root.renaming
+        visible: !rename.visible
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.visible ? epicKey.width + issueActions.anchors.leftMargin + issueActions.width + Style.space(4) : 0) - Style.space(20))
@@ -1016,7 +1020,7 @@ Item {
       // The key of the epic or the task, where a group of your own has its actions.
       Text {
         id: epicKey
-        visible: root.pageKey !== ""
+        visible: root.pageKey !== "" && !rename.visible
         anchors.left: heading.right
         anchors.leftMargin: Style.space(10)
         anchors.baseline: heading.baseline
@@ -1030,7 +1034,7 @@ Item {
       TypeMark {
         id: pageType
         readonly property var type: root.branch ? Model.typeOf(root.branch) : null
-        look: type ? type.look : ""
+        look: type && !rename.visible ? type.look : ""
         anchors.left: epicKey.right
         anchors.leftMargin: Style.space(8)
         anchors.baseline: heading.baseline
@@ -1112,22 +1116,40 @@ Item {
 
       Ui.TextField {
         id: rename
-        visible: root.renaming
+        visible: root.renaming || root.draftingPage
         anchors.left: parent.left
         anchors.right: summary.left
         anchors.rightMargin: Style.space(12)
         anchors.verticalCenter: parent.verticalCenter
-        maximumLength: 40
-        foreground: root.fg
+        maximumLength: root.draftingPage ? 255 : 40
+        foreground: root.draftingPage && draft.nameWrong ? Commons.Color.urgent : root.fg
+        // An epic's or a task's title, with the rest of it below.
+        readonly property bool drafts: root.draftingPage
+        onDraftsChanged: {
+          if (!drafts) return
+          text = draft.name
+          forceActiveFocus()
+          draft.fresh = false
+        }
+        onTextEdited: if (drafts) draft.setName(text)
+        Connections {
+          target: draft
+          function onNameChanged() { if (rename.drafts && rename.text !== draft.name) rename.text = draft.name }
+        }
         function finish() {
           root.renaming = false
           root.focusInput()
         }
         onAccepted: {
+          if (drafts) return draft.submit()
           root.save(Model.renameGroup(root.tasksData, root.page, text))
           finish()
         }
-        Keys.onEscapePressed: finish()
+        Keys.onEscapePressed: drafts ? root.closeEditor() : finish()
+        Keys.onTabPressed: function(event) {
+          event.accepted = drafts
+          if (drafts && pageForm.item) pageForm.item.enter()
+        }
       }
 
       Text {
@@ -1205,6 +1227,8 @@ Item {
         EditForm {
           draft: root.draft
           strings: root.strings
+          tint: root.pageTint
+          onDone: rename.forceActiveFocus()
           onCancelled: root.closeEditor()
           onPopupOpened: function(item) { root.makeRoom(item) }
         }
@@ -1324,8 +1348,8 @@ Item {
       }
     }
 
-    // What it's made as in Jira.
-    TypePicker {
+    // What it's made as in Jira, and its other fields.
+    IssueChips {
       id: typePicker
       visible: root.makes !== null && types.length > 0 && inputBox.visible
       anchors.top: loose.bottom
@@ -1340,19 +1364,7 @@ Item {
         root.pickType(root.makes, id)
         root.focusInput()
       }
-    }
-
-    // Its other fields.
-    TaskFields {
-      id: taskFields
-      visible: typePicker.visible && root.makesFields.length > 0
-      anchors.top: typePicker.bottom
-      anchors.topMargin: visible ? Style.space(8) : 0
-      width: parent.width
-      height: visible ? implicitHeight : 0
-      room: main.height * 0.4
       fields: root.makesFields
-      strings: root.strings
       values: root.fieldValues
       people: root.peopleThere
       wrong: root.fieldsWrong
@@ -1362,6 +1374,7 @@ Item {
         if (root.fieldsWrong.length === 0) root.focusInput()
       }
       onDone: root.focusInput()
+      Keys.onEscapePressed: root.focusInput()
     }
 
     // Three equal tabs, or as many as an epic's tasks have statuses in Jira,
@@ -1369,7 +1382,7 @@ Item {
     Flow {
       id: tabs
       visible: !root.notes && !root.searching
-      anchors.top: taskFields.bottom
+      anchors.top: typePicker.bottom
       anchors.topMargin: visible ? Style.space(8) : 0
       width: parent.width
       height: visible ? implicitHeight : 0

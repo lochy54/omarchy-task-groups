@@ -130,7 +130,6 @@ test("formOf: the values an issue has; what can't be shown whole is left for Jir
   assert.equal(f.assignee, "acc-9")
   assert.equal(f.assignable, true)
   assert.deepEqual(plain(f.values), { customfield_1: "10", customfield_2: "a b", customfield_3: "2.5", customfield_5: ["7"], customfield_6: "acc-8", duedate: "2027-01-10" })
-  assert.deepEqual(plain(f.later).sort(), ["Description", "Long text"])
   assert.deepEqual(plain(f.people).map(p => p.label).sort(), ["Kim", "Sam"])
   assert.ok(M.find(f.fields, "customfield_5").options.some(o => o.value === "7" && o.label === "Old"))
   assert.equal(E.formOf({ id: "1", key: "PRJ-1", fields: {}, editmeta: { fields: {} } }), null)

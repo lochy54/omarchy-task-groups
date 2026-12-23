@@ -29,9 +29,9 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, and updates `git`; Omarchy in
 
 ## New in 1.9
 
-- **Change a task's type**: a task that turns out to be a bug becomes one from its edit form, which asks for what bugs require.
-- **Your own fields on a new task**: the product, the customer or whatever your site added to Jira, in a line right under it.
-- **Editing in place**: the pencil opens type, title, fields and who it's assigned to right under the task or the epic, with no page to go to.
+- **Change a task's type**: a task that turns out to be a bug becomes one with the pencil, which asks for what bugs require.
+- **Your own fields on a new task**: the product, the customer or whatever your site added to Jira, right beside its type.
+- **Editing in place**: the pencil lets you type the title right in its row, with type, fields and who it's assigned to in small boxes under it.
 
 ## New in 1.8
 

@@ -15,6 +15,7 @@ Flow {
   spacing: Style.space(4)
 
   Text {
+    visible: root.types.length > 0
     height: Style.space(24)
     rightPadding: Style.space(4)
     verticalAlignment: Text.AlignVCenter

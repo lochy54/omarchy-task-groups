@@ -115,8 +115,8 @@ function rawOf(field, v) {
 function person(u) { return { value: u.accountId, label: Model.cleanLine(u.displayName, 100) || u.accountId } }
 
 // An issue read with ?expand=editmeta, as a form: { name, assignee, assignable,
-// fields, values, later, people }. later: names of the fields to change in
-// Jira itself, and people: those it names. null when the user can't edit it.
+// fields, values, people }, people being those it names. A field that can only
+// be changed in Jira itself isn't there. null when the user can't edit it.
 // For another type: { type, kind, swaps, subtasks }, the one it has, "task" or
 // "subtask" ("" for an epic, which stays one), those Jira changes it to in an
 // edit, as Jira has them, and how many subtasks it has; and { can, held, rich },
@@ -128,7 +128,7 @@ function formOf(json) {
   var meta = Create.meta("", Object.keys(can).filter(function(id) {
     return can[id] && Array.isArray(can[id].operations) && can[id].operations.indexOf("set") >= 0
   }).map(function(id) { return Object.assign({}, can[id], { fieldId: id, hasDefaultValue: false }) }))
-  var out = { name: cleanTitle(has.summary), assignee: "", assignable: meta.assignee, fields: [], values: {}, later: meta.blocked.concat(meta.later), people: [],
+  var out = { name: cleanTitle(has.summary), assignee: "", assignable: meta.assignee, fields: [], values: {}, people: [],
     type: "", kind: "", swaps: [], subtasks: Array.isArray(has.subtasks) ? has.subtasks.length : 0, can: [], held: [], rich: {} }
   var type = has.issuetype
   if (type && Model.JIRA_ID.test(type.id) && (type.subtask || type.hierarchyLevel === 0)) {
@@ -148,7 +148,7 @@ function formOf(json) {
   meta.fields.forEach(function(f) {
     var v = has[f.id], raw = f.kind === "long" ? undefined : rawOf(f, v)
     if (f.kind === "long" && v && typeof v === "object") out.rich[f.id] = v
-    if (raw === undefined) return out.later.push(f.name)
+    if (raw === undefined) return
     // A choice no longer offered is still the one it has.
     if (f.kind === "one" || f.kind === "many") [].concat(raw).forEach(function(id, i) {
       if (id === "" || f.options.some(function(o) { return o.value === id })) return
