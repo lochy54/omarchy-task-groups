@@ -50,7 +50,7 @@ Column {
     wrong: root.draft.wrong
     onPicked: function(id) { root.draft.setType(id) }
     onEdited: function(id, value) { root.draft.setValue(id, value) }
-    onAccepted: root.draft.submit()
+    creator: root.draft.creator
     onDone: root.done()
     onPopupOpened: function(item) { root.popupOpened(item) }
 

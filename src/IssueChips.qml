@@ -8,10 +8,10 @@ TypePicker {
   property var fields: []            // see Create.meta()
   property var values: ({})          // by field id
   property var people: []
+  property var creator: null         // JiraCreate.qml
   property var wrong: []             // ids to point out
   signal edited(string id, var value)
-  signal accepted()                  // Enter in a text
-  signal done()                      // Tab past the last one, or Esc
+  signal done()                      // Tab past the last one, or one was filled in
   signal popupOpened(var item)
 
   // One menu at a time.
@@ -23,11 +23,11 @@ TypePicker {
   }
   onPicked: only(null)
 
-  // Goes into the first field, or the one with this id.
+  // Goes into the first field, or opens the one with this id.
   function enter(id) {
     for (var i = 0; i < chips.count; i++) {
       var chip = chips.itemAt(i)
-      if (chip && (!id || chip.field.id === id)) return chip.enter()
+      if (chip && (!id || chip.field.id === id)) return chip.enter(!!id)
     }
     done()
   }
@@ -48,14 +48,15 @@ TypePicker {
       required property var modelData
       field: modelData
       strings: root.strings
+      creator: root.creator
       tint: root.tint
       value: root.values[modelData.id]
       people: root.people
       wrong: root.wrong.indexOf(modelData.id) >= 0
-      most: Math.min(root.width, Style.space(260))
+      room: root.width
       onEdited: function(value) { root.edited(modelData.id, value) }
       onOpened: function(menu) { root.only(menu) }
-      onAccepted: root.accepted()
+      onDone: root.done()
     }
   }
 }

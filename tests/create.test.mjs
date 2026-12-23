@@ -269,3 +269,32 @@ test("a new task asks only what's required and the site's own fields", () => {
   assert.deepEqual(ids(META.concat([flag])), ["customfield_1", "customfield_2", "customfield_3", "customfield_5", "customfield_6"])
   assert.deepEqual(ids([{ ...META.find(f => f.fieldId === "duedate"), required: true }, { ...flag, required: true }]), ["duedate", "customfield_8"])
 })
+
+test("a link: its own kind of field, a whole address, shown by its site", () => {
+  const [f] = plain(C.meta("1", [{ fieldId: "customfield_7", name: "Analysis", schema: { type: "string", custom: "com.atlassian.jira.plugin.system.customfieldtypes:url" } }])).fields
+  assert.equal(f.kind, "link")
+  assert.equal(C.valueFor(f, " https://docs.example.com/d/1?a=b#c "), "https://docs.example.com/d/1?a=b#c")
+  for (const bad of ["docs.example.com", "https://", "https://a b", "javascript:alert(1)", "https://x.example/" + "a".repeat(250)]) assert.equal(C.valueFor(f, bad), null, bad)
+  assert.equal(C.siteOf("https://www.example.com:8080/a/b"), "example.com:8080")
+  assert.equal(C.siteOf("ftp://x/y"), "ftp://x/y")
+})
+
+test("words: what Jira suggests, and picking one", () => {
+  assert.deepEqual(plain(C.suggested({ results: [{ value: "ACME", displayName: "<b>AC</b>ME" }, { value: '"ROSSI&SONS"', displayName: "ROSSI&amp;SONS" }, { value: '"A\\"B"' }, { value: "ACME" }, { value: '"two words"' }, { value: "" }, null] })),
+    ["ACME", "ROSSI&SONS", 'A"B'])
+  assert.deepEqual(plain(C.suggested(null)), [])
+  assert.deepEqual(plain(C.wordsOf("  a  b ")), ["a", "b"])
+  assert.equal(C.toggled("a b", "c"), "a b c")
+  assert.equal(C.toggled("a b", "a"), "b")
+  assert.equal(C.toggled("", "a"), "a")
+  assert.equal(C.asWord("  Marmi   Rossi "), "Marmi-Rossi")
+})
+
+test("the words offered: the picked ones first, then those that match, then the new one", () => {
+  const list = (held, typed, known) => plain(C.offered(held, typed, known)).map(o => (o.on ? "+" : o.fresh ? "*" : "") + o.word)
+  assert.deepEqual(list("B", "", ["A", "B", "C"]), ["+B", "A", "C"])
+  assert.deepEqual(list("B", "a", ["A", "AB", "C"]), ["A", "AB"])
+  assert.deepEqual(list("B", "ab", ["A", "ABC"]), ["ABC", "*ab"])
+  assert.deepEqual(list("", "new one", []), ["*new-one"])
+  assert.deepEqual(list("B", "b", []), ["+B"])
+})

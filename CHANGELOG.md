@@ -4,6 +4,7 @@
 
 - Change the type of a task or subtask from Jira, such as a task that is really a bug, with the pencil. If the new type requires a field the task doesn't have, it asks for it. Where Jira changes the type only by moving the task, Task Groups does that, in the same project and the same epic, if you have Jira's permission.
 - A new task or subtask has the fields your site added to its type in Jira, such as product or customer, and any required one, in small boxes beside its type. Before, only the required ones were asked for, and only after the task was added. The rest, such as priority, are under the pencil.
+- Fields that hold labels, which is how many sites keep their customers, have a menu with the ones already used in Jira. Type to search or to add a new one. Before, you had to type them whole. New group has it too.
 - The pencil on a task from Jira, or E, edits it where it is: you type the title right in its row, like your own tasks, and its type, fields and who it's assigned to are in small boxes under it. An epic is edited the same way at the top of its page. Before, the pencil in the list changed only the title, and the rest was on a page of its own. Deleting an epic asks in place too. To change just the title, double-click it.
 
 ## 1.8.0 (2026-12-23)

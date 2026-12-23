@@ -4,7 +4,7 @@
 # stderr, exit 28 for a timeout). Replies come from files beside it:
 #   myself, epics, tasks, post, get, statuses, transitions, move, projects,
 #   types, fields-<type>, people, create, made, issue, assign, bulk,
-#   may, form, about, delete, edit, retype, queue, type
+#   words, may, form, about, delete, edit, retype, queue, type
 #                                    - "<code> [retry-after]", then the body
 #   <name>.<n>                       - the reply to the n-th such request
 #   <name>.wait                      - seconds before each such reply
@@ -22,6 +22,7 @@ case "$url" in
   */issuetypes/*) f=${url##*/issuetypes/}; f=fields-${f%%\?*} ;;
   */user/assignable/*startAt=0) f=people ;;
   */user/assignable/*) printf 'HTTP 200\n' >&2; echo '[]'; exit 0 ;;
+  */suggestions\?*) f=words ;;
   */issue) f=create ;;
   */issue/bulkfetch) f=bulk ;;
   */assignee) f=assign ;;

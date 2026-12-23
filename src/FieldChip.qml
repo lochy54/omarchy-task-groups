@@ -2,41 +2,50 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "Create.js" as Create
 
 // One field of a Jira issue, as small as the types beside it: its name, then
-// what it holds. A choice drops a menu down, and a text is typed right in it.
+// what it holds. It drops down a menu, or a line to type in.
 FocusScope {
   id: root
 
   required property var field        // see Create.meta()
   required property var strings
+  required property var creator      // JiraCreate.qml, or null
   property var value                 // a text, or a list of choices
   property var people: []            // choices for a user field
   property bool wrong: false
   property color tint: Commons.Color.accent
-  property real most: Style.space(260)
+  property real room: 0              // how wide the line it's in is
   signal edited(var value)
   signal opened(var menu)            // its menu dropped down
-  signal accepted()                  // Enter in a text
+  signal done()                      // typed or picked in it, with nothing more to do there
 
   readonly property color fg: Commons.Color.popups.text
   readonly property bool picks: ["one", "many", "user"].indexOf(field.kind) >= 0
   readonly property var choices: field.kind === "user" ? people : field.options
   readonly property string shown: {
-    if (!picks) return ""
+    if (!picks) return field.kind === "words" ? Create.wordsOf(value).join(", ") : field.kind === "link" ? Create.siteOf(String(value || "").trim()) : String(value || "")
     var ids = [].concat(value || [])
     return choices.filter(function(o) { return ids.indexOf(o.value) >= 0 }).map(function(o) { return o.label }).join(", ")
   }
-  readonly property bool set: picks ? shown !== "" : String(value || "") !== ""
-  readonly property bool active: activeFocus || (body.item !== null && body.item.popupOpen === true)
+  readonly property bool set: shown !== ""
+  readonly property bool active: activeFocus || (menu.item !== null && menu.item.popupOpen)
+  readonly property real menuX: Math.min(0, room - x - menu.width)
 
-  implicitWidth: Math.min(most, Math.ceil(name.implicitWidth + Style.space(16)
-    + (picks ? (set ? held.implicitWidth + Style.space(6) : 0) + arrow.implicitWidth + Style.space(5)
-      : set || activeFocus ? Math.max(Style.space(activeFocus ? 90 : 10), body.item ? body.item.contentWidth + Style.space(4) : 0) + Style.space(6) : 0)))
+  implicitWidth: Math.min(room, Style.space(260), Math.ceil(name.implicitWidth + Style.space(21) + arrow.implicitWidth + (set ? held.implicitWidth + Style.space(6) : 0)))
   implicitHeight: Style.space(24)
-  clip: true      // the menu's own button is wider than this, for the menu to be
+  clip: true      // the kit's button is wider than this, for its menu to be
 
-  HoverHandler { id: hover; cursorShape: root.picks ? Qt.PointingHandCursor : Qt.IBeamCursor }
+  // Goes into it, and with drop opens it.
+  function enter(drop) {
+    if (!menu.item) return
+    if (drop) menu.item.open()
+    else if (picks) menu.item.nextItemInFocusChain(true).forceActiveFocus()
+    else menu.item.forceActiveFocus()
+  }
+
+  HoverHandler { id: hover }
 
   Rectangle {
     anchors.fill: parent
@@ -51,7 +60,7 @@ FocusScope {
     anchors.left: parent.left
     anchors.leftMargin: Style.space(8)
     anchors.verticalCenter: parent.verticalCenter
-    width: Math.min(implicitWidth, root.width - Style.space(16))
+    width: Math.min(implicitWidth, root.width - Style.space(21) - arrow.implicitWidth)
     elide: Text.ElideRight
     textFormat: Text.PlainText
     text: root.field.name + (root.field.required ? " *" : "")
@@ -61,7 +70,7 @@ FocusScope {
   }
   Text {
     id: held
-    visible: root.picks && root.set
+    visible: root.set
     anchors.left: name.right
     anchors.leftMargin: Style.space(6)
     anchors.right: arrow.left
@@ -76,7 +85,6 @@ FocusScope {
   }
   Text {
     id: arrow
-    visible: root.picks
     anchors.right: parent.right
     anchors.rightMargin: Style.space(8)
     anchors.verticalCenter: parent.verticalCenter
@@ -87,16 +95,15 @@ FocusScope {
     font.pixelSize: Style.font.bodySmall
   }
 
+  // Only the menus of these show: the chip is drawn above.
   Loader {
-    id: body
+    id: menu
     focus: true
-    x: root.picks ? 0 : name.x + name.width + Style.space(6)
-    width: root.picks ? Math.max(root.width, Style.space(240)) : Math.max(0, root.width - x - Style.space(8))
+    x: root.picks ? root.menuX : 0
+    width: root.picks ? Math.max(root.width, Style.space(240)) : item ? item.menuWidth : 0
     height: root.height
     sourceComponent: root.field.kind === "many" ? many : root.picks ? one : line
   }
-
-  // Only the menus of these two show: the chip is drawn above.
   Component {
     id: one
     Ui.SearchableDropdown {
@@ -123,34 +130,16 @@ FocusScope {
   }
   Component {
     id: line
-    TextInput {
-      focus: true
-      activeFocusOnTab: true
-      clip: true
-      verticalAlignment: TextInput.AlignVCenter
-      maximumLength: 250
-      color: root.fg
-      selectionColor: Util.alpha(root.tint, 0.4)
-      selectedTextColor: root.fg
-      font.family: Style.font.family
-      font.pixelSize: Style.font.bodySmall
-      onAccepted: root.accepted()
-      onTextEdited: root.edited(text)
-      onActiveFocusChanged: if (activeFocus) root.opened(null)
-      readonly property string given: root.value || ""
-      onGivenChanged: if (text !== given) text = given
-      Component.onCompleted: text = given
+    FieldMenu {
+      field: root.field
+      strings: root.strings
+      creator: root.creator
+      value: root.value
+      tint: root.tint
+      menuX: root.menuX
+      onEdited: function(v) { root.edited(v) }
+      onPopupOpenChanged: if (popupOpen) root.opened(this)
+      onDone: root.done()
     }
   }
-  // The rest of the chip is the text's too.
-  TapHandler {
-    enabled: !root.picks
-    onTapped: root.enter()
-  }
-  Ui.PanelToolTip {
-    visible: !root.picks && (hover.hovered || root.activeFocus) && ["number", "date", "words"].indexOf(root.field.kind) >= 0
-    text: visible ? root.strings.t("field." + root.field.kind) : ""
-  }
-
-  function enter() { if (body.item) (root.picks ? body.item.nextItemInFocusChain(true) : body.item).forceActiveFocus() }
 }

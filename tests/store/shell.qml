@@ -37,7 +37,7 @@
 //               all that goes with it; one with no answer is deleted once
 //   jira-fields what Jira asks for is read again each time a form opens, and
 //               when it turns a task down
-//   jira-types  a project's types are offered, and a bug is made as a bug, with
+//   jira-types  a project's types and the words a field has had are offered, and a bug is made as a bug, with
 //               the fields that bugs have
 //   jira-retype a task becomes a feature in an edit, and a bug by moving it, in
 //               its epic and with the field bugs require; not without
@@ -477,10 +477,16 @@ ShellRoot {
       case 0: return a.applySettings(shell.jiraSettings)
       case 1:
         c.needTypes("PRJ")
-        return c.needTypes("PRJ")             // asks once
+        c.needTypes("PRJ")                    // asks once
+        c.needWords("customfield_7", "Ma")
+        c.needWords("customfield_7", "ma")
+        return c.needWords("labels", "")
       case 2:
         var types = c.types["PRJ/task"] || []
         seen.push(types.map(function(t) { return t.name }).join(), (c.types["PRJ/subtask"] || []).length, shell.fakeRequests("GET types").length)
+        var asked = shell.fakeRequests("GET words")
+        seen.push((c.words["customfield_7/ma"] || []).join(), JSON.stringify(c.words["labels/"]), asked.length,
+          asked[0].indexOf("fieldName=cf%5B7%5D&fieldValue=Ma") > 0 && asked[1].indexOf("fieldName=labels&fieldValue=") > 0, c.problem)
         a.apply(Model.forJira(Model.addTask(a.data_, "Plain", "jira-1", "m1", Date.now()), "m1"))
         a.apply(Model.forJira(Model.addTask(a.data_, "Broken", "jira-1", "m2", Date.now()), "m2", Object.assign({ "for": "PRJ/task" }, types[1])))
         return
@@ -493,7 +499,7 @@ ShellRoot {
         stop()
         var creates = shell.fakeRequests("POST create")
         ;["m1", "m2"].forEach(function(id) { var t = Model.find(a.data_.tasks, id); seen.push(t.jira ? t.jira.key + " " + t.jira.typeName : t.create.problem) })
-        shell.finish(JSON.stringify(seen) === JSON.stringify(["Task,Bug", 1, 1, "fields", 1, "PRJ-81 Task", "PRJ-82 Bug"]) && creates.length === 2
+        shell.finish(JSON.stringify(seen) === JSON.stringify(["Task,Bug", 1, 1, "MARS,M&M", "[]", 2, true, "", "fields", 1, "PRJ-81 Task", "PRJ-82 Bug"]) && creates.length === 2
           && creates[0].indexOf('"issuetype":{"id":"10001"}') > 0 && creates[1].indexOf('"issuetype":{"id":"10004"}') > 0 && creates[1].indexOf('"customfield_9":{"id":"90"}') > 0,
           [JSON.stringify(seen), "creates=" + creates.length])
       }

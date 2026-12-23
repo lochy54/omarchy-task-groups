@@ -196,6 +196,7 @@ Page {
     values: root.values
     wrong: root.wrong
     people: root.people
+    creator: root.creator
     onEdited: function(id, value) { root.edit(id, value) }
     onPopupOpened: function(item) { root.reveal(item) }
   }
@@ -251,6 +252,7 @@ Page {
     values: root.values
     wrong: root.wrong
     people: root.people
+    creator: root.creator
     onEdited: function(id, value) { root.edit(id, value) }
     onPopupOpened: function(item) { root.reveal(item) }
   }

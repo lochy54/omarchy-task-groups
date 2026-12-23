@@ -223,6 +223,7 @@ function kindOf(field, options) {
   if (options.length > 0) return s.type === "array" ? "many" : "one"
   if (field.allowedValues) return ""
   if (s.type === "array") return s.items === "string" ? "words" : ""
+  if (s.type === "string" && /:url$/.test(s.custom || "")) return "link"
   if (s.type === "string") return /:textarea$/.test(s.custom || "") || s.system === "description" || s.system === "environment" ? "long" : "text"
   return ["number", "date", "user"].indexOf(s.type) >= 0 ? s.type : ""
 }
@@ -271,12 +272,54 @@ function valueFor(field, raw) {
     return ids.length > 1 ? { id: ids[0], child: { id: ids[1] } } : { id: text }
   }
   if (field.kind === "many") return Array.isArray(raw) && raw.every(offered) ? raw.map(function(v) { return { id: v } }) : null
-  if (field.kind === "words") return text.split(/\s+/)
+  if (field.kind === "words") return wordsOf(text)
+  if (field.kind === "link") return text.length <= 250 && /^https?:\/\/[^\s\/]+\S*$/i.test(text) ? text : null
   if (field.kind === "long") return Model.richText(text)
   if (field.kind === "user") return { accountId: text }
   if (field.kind === "number") return /^-?\d+([.,]\d+)?$/.test(text) ? Number(text.replace(",", ".")) : null
   if (field.kind === "date") return /^\d{4}-\d{2}-\d{2}$/.test(text) && !isNaN(Date.parse(text)) ? text : null
   return text
+}
+
+// ---- words, such as labels: any will do, but most are used again
+
+function wordsOf(text) { return String(text || "").split(/\s+/).filter(Boolean) }
+
+// What's typed as a single word: Jira has no spaces in them.
+function asWord(text) { return wordsOf(text).join("-") }
+
+function toggled(text, word) {
+  var list = wordsOf(text)
+  return (list.indexOf(word) >= 0 ? list.filter(function(w) { return w !== word }) : list.concat([word])).join(" ")
+}
+
+// The words used so far, from the suggestions Jira has for its searches. Those
+// with odd characters are in quotes there.
+function suggested(json) {
+  var out = []
+  ;(json && Array.isArray(json.results) ? json.results : []).forEach(function(r) {
+    var word = String((r && r.value) || "")
+    if (/^".*"$/.test(word)) word = word.slice(1, -1).replace(/\\(.)/g, "$1")
+    if (word !== "" && word.length <= 255 && !/\s/.test(word) && out.indexOf(word) < 0) out.push(word)
+  })
+  return out
+}
+
+// The menu: { word, on, fresh }. The ones it has, then the ones that match
+// what's typed, then that itself when it's a new one.
+function offered(text, typed, known) {
+  var held = wordsOf(text), word = asWord(typed), low = word.toLowerCase()
+  function fits(w) { return w.toLowerCase().indexOf(low) >= 0 }
+  var out = held.filter(fits).map(function(w) { return { word: w, on: true, fresh: false } })
+    .concat(known.filter(function(w) { return fits(w) && held.indexOf(w) < 0 }).map(function(w) { return { word: w, on: false, fresh: false } }))
+  if (word !== "" && !out.some(function(o) { return o.word.toLowerCase() === low })) out.push({ word: word, on: false, fresh: true })
+  return out
+}
+
+// A link as short as it can be told.
+function siteOf(url) {
+  var found = /^https?:\/\/(?:www\.)?([^\/?#\s]+)/i.exec(url)
+  return found ? found[1] : url
 }
 
 // The fields to ask for while a task is typed: the required ones and those the

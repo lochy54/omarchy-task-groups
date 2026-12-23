@@ -1367,12 +1367,9 @@ Item {
       fields: root.makesFields
       values: root.fieldValues
       people: root.peopleThere
+      creator: root.jira ? root.jira.creator : null
       wrong: root.fieldsWrong
       onEdited: function(id, value) { root.typeField(id, value) }
-      onAccepted: {
-        if (root.submit(input.text)) input.text = ""
-        if (root.fieldsWrong.length === 0) root.focusInput()
-      }
       onDone: root.focusInput()
       Keys.onEscapePressed: root.focusInput()
     }

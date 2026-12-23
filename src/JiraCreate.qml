@@ -19,6 +19,8 @@ Item {
   property var types: ({})           // Create.types() by "<project>/task" or "/subtask"
   property var typesAt: ({})         // when each project's were read
   property var metasAt: ({})         // when each was read
+  property var words: ({})           // Create.suggested() by wordsKey()
+  property var wordsAt: ({})         // when each was read
   property var answers: ({})         // what was last filled in for a task, the same way: a start for the next
   property var reading: ({})         // what the form has asked for and waits for
   property int waiting: 0            // reads for the form still to come
@@ -39,6 +41,8 @@ Item {
     people = {}
     metas = {}
     metasAt = {}
+    words = {}
+    wordsAt = {}
     answers = {}
     types = {}
     typesAt = {}
@@ -159,6 +163,22 @@ Item {
       jira.read("GET", "/rest/api/3/issue/createmeta/" + project + "/issuetypes?maxResults=100", "", function(reply) {
         if (reply.ok) keepTypes(project, reply.json)
         done(reply.ok ? null : reply)
+      })
+    })
+  }
+
+  // The words a field such as labels has had, starting with what's typed: Jira
+  // tells a few at a time. Without them, any can still be typed.
+  function wordsKey(field, typed) { return field + "/" + typed.toLowerCase() }
+  function needWords(field, typed) {
+    var key = wordsKey(field, typed), custom = /^customfield_(\d+)$/.exec(field)
+    if (words[key] && Date.now() - wordsAt[key] < 60000) return
+    load("words " + key, function(done) {
+      jira.read("GET", "/rest/api/3/jql/autocompletedata/suggestions?fieldName=" + encodeURIComponent(custom ? "cf[" + custom[1] + "]" : field) + "&fieldValue=" + encodeURIComponent(typed), "", function(reply) {
+        if (reply.ok) wordsAt[key] = Date.now()
+        else backOff(reply)
+        if (reply.ok || !words[key]) remember("words", key, reply.ok ? Create.suggested(reply.json) : [])
+        done(null)
       })
     })
   }

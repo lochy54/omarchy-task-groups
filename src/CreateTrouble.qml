@@ -53,6 +53,7 @@ Column {
     strings: root.strings
     values: root.values
     wrong: root.wrong
+    creator: root.creator
     people: root.creator && root.creator.people[root.project] || []
     onEdited: function(id, value) {
       var next = Object.assign({}, root.values)
