@@ -223,7 +223,48 @@ test("No group can be reached with Jira on and nothing here yet", () => {
   assert.deepEqual(plain(M.tree(J.sync(M.empty(), [], [], me, NOW), "")).map(r => r.id), ["none"])
 })
 
-test("statuses are asked only for the projects of tasks in epics", () => {
-  assert.deepEqual(plain(J.projects([issue(90, "Other"), issue(81, "Call", TASK, undefined, { id: "m1" })])), [])
-  assert.deepEqual(plain(J.projects([issue(11, "Pay", TASK, site), issue(90, "Other")])), ["PRJ"])
+test("statuses are asked for the projects of all that shows", () => {
+  const closed = plain(site)
+  closed.fields.status.statusCategory.key = "done"
+  assert.deepEqual(plain(J.projects([issue(90, "Other")])), ["PRJ"])
+  assert.deepEqual(plain(J.projects([issue(11, "Pay", TASK, closed)])), [])
+})
+
+const st = (name, key) => ({ name, statusCategory: { key } })
+const steps = { PRJ: J.projectSteps([
+  { id: "2", statuses: [st("To release", "indeterminate"), st("Opportunity", "new"), st("Da completare", "new"), st("In corso", "indeterminate"), st("Scartata", "done"), st("Completata", "done")] },
+  { id: "1", statuses: [st("Epic only", "new")] }]) }
+const at = (n, name, key, title = "t" + n) => { const i = issue(n, title); i.fields.status = st(name, key); return i }
+
+test("No group's tabs are the Jira statuses of the tasks there", () => {
+  let d = J.sync(start, [site], [at(81, "Opportunity", "new"), at(82, "To release", "indeterminate")], me, NOW, { steps })
+  const tabs = M.tabs(d, "none")
+  assert.deepEqual(plain(tabs.map(t => [t.name, t.status])), [["Opportunity", "todo"], ["Da completare", "todo"],
+    ["To release", "in_progress"], ["In corso", "in_progress"], ["Scartata", "done"], ["Completata", "done"]])
+  const names = (d, i) => plain(M.tasksIn(d, "none", tabs[i].id, tabs).map(t => t.id))
+  assert.deepEqual([names(d, 0), names(d, 1), names(d, 2)], [["jira-81"], [], ["jira-82"]])
+  // The page of a task there has the same ones.
+  assert.deepEqual(plain(M.tabs(d, "jira-81")), plain(tabs))
+  roundTrips(d)
+  // Kept while Jira can't be asked for them; gone with the last task.
+  d = J.sync(d, [site], [at(81, "Opportunity", "new")], me, NOW)
+  assert.equal(M.tabs(d, "none").length, 6)
+  d = J.sync(d, [site], [], me, NOW, { steps })
+  assert.deepEqual(plain(M.tabs(d, "none").map(t => t.id)), ["todo", "in_progress", "done"])
+  roundTrips(d)
+  // Nor do they outlive the connection.
+  d = J.forget(J.sync(start, [site], [at(81, "Opportunity", "new")], me, NOW, { steps }), NOW)
+  assert.equal(M.tabs(d, "none").length, 3)
+})
+
+test("the user's own tasks sit in the plainest tab of their kind, not just the first", () => {
+  let d = J.sync(start, [site], [at(81, "Opportunity", "new")], me, NOW, { steps })
+  d = M.addTask(d, "Water the plants", "", "b1", NOW)
+  const tabs = M.tabs(d, "none"), name = d => tabs.find(t => t.id === M.tabOf(tabs, find(d, "b1"))).name
+  assert.equal(name(d), "Da completare")
+  assert.equal(name(M.toggleTimer(d, "b1", NOW)), "In corso")
+  assert.equal(name(M.setStatus(d, "b1", "done", NOW)), "Completata")
+  assert.equal(M.tabFor(tabs, "todo").name, "Da completare")
+  // With no such name, the first.
+  assert.equal(M.tabFor([{ id: "todo:a", name: "A", status: "todo" }, { id: "todo:b", name: "B", status: "todo" }], "todo").name, "A")
 })

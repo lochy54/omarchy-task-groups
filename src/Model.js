@@ -15,7 +15,7 @@ var MAX_WORKLOGS = 500
 var JIRA_KEY = /^[A-Z][A-Z0-9_]*-\d{1,12}$/
 var JIRA_ID = /^\d{1,20}$/
 var JIRA_SITE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/
-var MAX_STEPS = 30     // Jira statuses kept for an epic's group
+var MAX_STEPS = 30     // Jira statuses kept for an epic's group, or for no group
 var MAX_COMMENT = 250
 var MAX_BAR = 24        // characters of a title in the bar
 var MAX_DETAIL = 300   // of what Jira says about a task it refused
@@ -135,7 +135,16 @@ function parse(text) {
   data.jiraHidden = Math.min(1000, Math.max(0, Math.floor(Number(data.jiraHidden)) || 0))
   data.jiraQueueFull = data.jiraQueueFull === true
   if (data.looseFolded !== true) delete data.looseFolded
+  withLooseSteps(data, data.looseSteps)
   return tidy(data)
+}
+
+// The Jira statuses of the tasks in no group.
+function withLooseSteps(data, steps) {
+  steps = cleanSteps(steps)
+  if (steps.length > 0) data.looseSteps = steps
+  else delete data.looseSteps
+  return data
 }
 
 // Whether a group or a task is folded in the sidebar.
@@ -959,14 +968,15 @@ function tally(data, view) {
 
 function tabId(step) { return step.name ? step.status + ":" + step.name.toLowerCase() : step.status }
 
-// The tabs of a view: To do, In progress and Done, or in an epic's group the
-// statuses its tasks have in Jira. A tab without a name is one of the three.
+// The tabs of a view: To do, In progress and Done, or in an epic's group, and
+// for the tasks in none, the statuses they have in Jira. A tab without a name is one of the three.
 function tabs(data, view) {
   var task = find(data.groups, view) ? null : find(data.tasks, view)
   var group = find(data.groups, task ? task.groupId : view)
   var steps = []
-  if (group && group.jira) {
-    steps = cleanSteps((group.jira.steps || []).concat(inView(data, group.id)
+  var loose = task ? !task.groupId : view === "none"
+  if (loose || (group && group.jira)) {
+    steps = cleanSteps(((loose ? data.looseSteps : group.jira.steps) || []).concat(inView(data, loose ? "none" : group.id)
       .filter(function(t) { return t.jira && t.jira.step })
       .map(function(t) { return { name: t.jira.step, status: t.status } })))
   }
@@ -978,14 +988,22 @@ function tabs(data, view) {
   return out.map(function(s) { return { id: tabId(s), name: s.name, status: s.status } })
 }
 
-// The tab with this id, or else the first of the same kind.
-function tabFor(tabs, id) {
-  var status = String(id).split(":")[0]
-  return find(tabs, id) || tabs.filter(function(t) { return t.status === status })[0] || tabs[0]
+// What the plain status of each kind tends to be called, in Jira's languages.
+var PLAIN = {
+  todo: /^(to ?do|da (fare|completare)|open|apert|zu erledigen|a faire|por hacer|pendiente|backlog)/,
+  in_progress: /^(in progress|in corso|in arbeit|en cours|en curso|doing)/,
+  done: /^(done|fatt[oa]|complet|fertig|termine|finalizad|closed|chius)/
 }
 
-// Tasks added by hand have no Jira status: they sit in the first tab of their
-// kind.
+// The tab with this id, or else the plainest of the same kind.
+function tabFor(tabs, id) {
+  var status = String(id).split(":")[0]
+  var kind = tabs.filter(function(t) { return t.status === status })
+  return find(tabs, id) || kind.filter(function(t) { return PLAIN[status].test(plainText(t.name)) })[0] || kind[0] || tabs[0]
+}
+
+// Tasks added by hand have no Jira status: they sit in the plainest tab of
+// their kind.
 function tabOf(tabs, task) {
   return tabFor(tabs, tabId({ name: task.jira ? task.jira.step || "" : "", status: task.status })).id
 }

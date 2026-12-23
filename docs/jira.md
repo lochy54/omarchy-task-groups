@@ -43,7 +43,7 @@ omarchy bar set lochy.task-groups jira On
 - **Your tasks appear in their epic's group**, with an icon for their type (bug, story, task…) and their key; click the key to open the task in Jira. Tasks assigned to other people don't appear.
 - **Your tasks in no epic are under No group**, beside the ones you keep here only, which have no key.
 - **Your subtasks appear under their task.** When you have a subtask of somebody else's task, that task is in the sidebar only, so you can open it and find yours; its epic gets a group too.
-- **The group's tabs are the statuses your tasks have in Jira**, whatever your team calls them.
+- **The group's tabs are the statuses your tasks have in Jira**, whatever your team calls them. The same goes for No group, once it has tasks from Jira. Tasks you keep here only sit in the plainest one of each kind, such as To Do, In Progress or Done.
 - **An epic's group goes away** when the epic is done, or when it's no longer yours and holds none of your tasks. An epic you created here stays until it's done, whoever has it. Tasks not in Jira stay, under No group. Nothing is removed when Jira's answer is incomplete.
 - Tasks from Jira can't be moved to another group in the panel. You can [edit](#editing) and [delete](#deleting) them.
 

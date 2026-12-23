@@ -1243,7 +1243,7 @@ Item {
       }
     }
 
-    // Three equal tabs, or as many as an epic's tasks have statuses in Jira,
+    // Three equal tabs, or as many as the tasks here have statuses in Jira,
     // on more than one line when they need it.
     Flow {
       id: tabs

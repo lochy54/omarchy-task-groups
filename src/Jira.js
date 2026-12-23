@@ -115,10 +115,10 @@ function stepName(fields) { return Model.cleanLine(fields.status && fields.statu
 // The project part of an issue key.
 function project(key) { return key.slice(0, key.lastIndexOf("-")) }
 
-// Those whose statuses make an epic's tabs.
+// Those whose statuses make tabs.
 function projects(tasks) {
   var seen = {}
-  ;(tasks || []).forEach(function(t) { if (valid(t) && (isSubtask(t.fields) || epicOf(t))) seen[project(t.key)] = true })
+  ;(tasks || []).forEach(function(t) { if (valid(t) && (isSubtask(t.fields) || placeFor(t))) seen[project(t.key)] = true })
   return Object.keys(seen)
 }
 
@@ -182,6 +182,7 @@ function forget(data, nowMs) {
   dropLoose(d, nowMs)
   d.jiraAccount = null
   d.jiraHidden = 0
+  delete d.looseSteps
   return Model.tidy(d)
 }
 
@@ -226,14 +227,14 @@ function sync(data, epics, tasks, account, nowMs, options) {
   })
   // Every task to show, with its epic: those that hold others come first. byId
   // holds placeFor() by issue id.
-  var found = [], byId = {}
+  var found = [], byId = {}, loose = { steps: [] }
   function show(t, epic, parentId, holds) {
-    if (!epic) return found.push({ issue: t, epicId: "", parentId: parentId, holder: holds })
-    want(epic, false, t.fields.updated)
+    if (epic) want(epic, false, t.fields.updated)
     var types = steps[project(t.key)] || {}
     var type = t.fields.issuetype ? String(t.fields.issuetype.id) : ""
-    if (!holds) wanted[String(epic.id)].steps = wanted[String(epic.id)].steps.concat(types[type] || [])
-    found.push({ issue: t, epicId: String(epic.id), parentId: parentId, holder: holds })
+    var into = epic ? wanted[String(epic.id)] : loose
+    if (!holds) into.steps = into.steps.concat(types[type] || [])
+    found.push({ issue: t, epicId: epic ? String(epic.id) : "", parentId: parentId, holder: holds })
   }
   var own = (tasks || []).filter(valid)
   own.forEach(function(t) {
@@ -272,6 +273,10 @@ function sync(data, epics, tasks, account, nowMs, options) {
   var kept = {}
   order.slice(0, room).forEach(function(id) { kept[id] = true })
   d.jiraHidden = Math.max(0, order.length - room)
+
+  // Without an answer about statuses, the ones known before stay.
+  var some = found.some(function(f) { return f.epicId === "" && !f.holder })
+  Model.withLooseSteps(d, loose.steps.length > 0 ? loose.steps : some || !complete ? d.looseSteps : [])
 
   var gone = {}
   d.groups.forEach(function(g) { if (!stays(g) && !kept[g.jira.id]) gone[g.id] = true })
