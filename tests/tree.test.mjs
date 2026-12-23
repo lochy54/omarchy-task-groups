@@ -176,10 +176,10 @@ test("a subtask shows even when its task and epic are somebody else's", () => {
   assert.deepEqual([sync(d, [], []).groups.length, sync(d, [], []).tasks.length], [0, 0])
 })
 
-test("a subtask whose task can't be read, has no epic, or whose epic is done, isn't shown", () => {
+test("a subtask whose task can't be read, or whose epic is done, isn't shown; one whose task has no epic is", () => {
   const lone = issue(31, "Lone", 0), closed = issue(3, "Old", 1, null, { status: status("done") })
   assert.equal(sync(M.empty(), [site], [logo]).tasks.length, 0)
-  assert.equal(sync(M.empty(), [site], [issue(32, "x", -1, lone)], [lone]).tasks.length, 0)
+  assert.equal(sync(M.empty(), [site], [issue(32, "x", -1, lone)], [lone]).tasks.length, 2)
   const old = issue(33, "y", 0, closed)
   assert.equal(sync(M.empty(), [site], [old, issue(34, "z", -1, old)]).tasks.length, 0)
   // An incomplete answer removes nothing.

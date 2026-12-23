@@ -77,9 +77,6 @@ function mark(issue) {
   return p && typeof p.id === "string" ? p.id : ""
 }
 
-// Whether it was made here in no epic, to be shown with no group.
-function isLoose(issue) { return mark(issue) !== "" && issue.properties[PROPERTY].loose === true }
-
 function findMade(issues, id) {
   return (issues || []).filter(function(i) { return mark(i) === id && Model.JIRA_KEY.test(i.key) && Model.JIRA_ID.test(i.id) })[0] || null
 }
@@ -107,7 +104,7 @@ function order(data, id, account) {
   if (!place.project || (!place.parent && place.kind === "subtask")) return null
   return {
     id: id, project: place.project, kind: place.kind, type: pickOf(t, place.project, place.kind), parent: place.parent, summary: t.title,
-    assignee: account.accountId, values: filled(data, t), loose: !place.parent
+    assignee: account.accountId, values: filled(data, t)
   }
 }
 
@@ -290,7 +287,7 @@ function wrong(fields, values) {
 }
 
 // The body that makes an issue. what: { id, project, summary, parent,
-// assignee, values, loose }.
+// assignee, values }.
 function issueBody(meta, what) {
   var summary = Model.cleanLine(what.summary, 255)
   var fields = { project: { key: what.project }, issuetype: { id: meta.type }, summary: summary }
@@ -303,7 +300,7 @@ function issueBody(meta, what) {
   })
   // A summary is one line of 255 characters at most.
   if (meta.description && !fields.description && summary !== String(what.summary).trim()) fields.description = Model.richText(what.summary)
-  return { fields: fields, properties: [{ key: PROPERTY, value: what.loose ? { id: what.id, loose: true } : { id: what.id } }] }
+  return { fields: fields, properties: [{ key: PROPERTY, value: { id: what.id } }] }
 }
 
 // Why Jira refused, in its own words.

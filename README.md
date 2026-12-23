@@ -48,7 +48,7 @@ Earlier versions are in the [changelog](CHANGELOG.md).
 
 Jira is off until you connect it. Open **Settings** at the bottom of the sidebar, give your address and email, and paste an API token: the page opens the right place to make one. No terminal needed.
 
-- **Your epics become groups**, with the tasks and subtasks assigned to you, under the statuses they have in Jira.
+- **Your epics become groups**, with the tasks and subtasks assigned to you, under the statuses they have in Jira. Your tasks in no epic are under No group.
 - **Tick, start or move a task** and its status changes in Jira.
 - **Add a task** to an epic's group and it's created in Jira. Under No group, tick a box to create one in no epic.
 - **Stop a timer** and the time goes on the task as a worklog, with your comment. Nothing is lost while you're offline, and nothing is logged twice.

@@ -92,14 +92,14 @@ test("an epic not mine appears through my task", () => {
   assert.equal(byKey(d.tasks, "PRJ-21").status, "in_progress")
 })
 
-test("tasks without an epic, or under a closed epic, are left out", () => {
+test("tasks under a closed epic, or under something that isn't one, are left out; those in none aren't", () => {
   const closed = epic(3, "Closed", "done")
   const notEpic = { id: "4", key: "PRJ-4", fields: { summary: "story", status: status("new"), issuetype: { hierarchyLevel: 0 } } }
   const t = task(41, "under a story", "new", notEpic)
   t.fields.parent.fields.issuetype.hierarchyLevel = 0
   const d = J.sync(M.empty(), [], [task(31, "x", "new", closed), t, task(51, "orphan", "new", null)], me, NOW)
   assert.equal(d.groups.length, 0)
-  assert.equal(d.tasks.length, 0)
+  assert.deepEqual(plain(d.tasks.map(x => [x.jira.key, x.groupId])), [["PRJ-51", ""]])
 })
 
 test("closed epic: its group and Jira tasks go, tasks added by hand stay", () => {

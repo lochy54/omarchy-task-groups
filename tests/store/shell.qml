@@ -40,8 +40,8 @@
 //   jira-types  a project's types are offered, and a bug is made as a bug, with
 //               the fields that bugs have
 //   jira-loose  a task under No group is made in the project picked, in no epic,
-//               with the time from before; it stays there, and so does its
-//               subtask, while others in no epic don't show
+//               with the time from before; it stays there, with its subtask and
+//               the others in no epic
 //   alert       a timer running for hours is told once each time they go by, with
 //               a title that can't pass for markup or an option
 //   update      a newer version is found once and offered, unless turned off; it
@@ -521,9 +521,9 @@ ShellRoot {
         var saved = Model.parse(shell.fileText())
         var creates = shell.fakeRequests("POST create"), posts = shell.fakeRequests("POST post")
         saved.tasks.filter(function(t) { return !t.groupId }).forEach(function(t) { seen.push(t.title + " " + (t.jira ? t.jira.key : "-") + (t.parentId ? " in " + t.parentId : "")) })
-        shell.finish(JSON.stringify(seen) === JSON.stringify(["", "Dial PRJ-82 in m1", "Call them PRJ-81"])
-          && creates.length === 2 && creates[0].indexOf('"parent"') < 0 && creates[0].indexOf('"project":{"key":"PRJ"}') > 0 && creates[0].indexOf('"loose":true') > 0
-          && creates[1].indexOf('"parent":{"key":"PRJ-81"}') > 0 && creates[1].indexOf("loose") < 0
+        shell.finish(JSON.stringify(seen) === JSON.stringify(["", "Elsewhere PRJ-90", "Dial PRJ-82 in m1", "Call them PRJ-81"])
+          && creates.length === 2 && creates[0].indexOf('"parent"') < 0 && creates[0].indexOf('"project":{"key":"PRJ"}') > 0
+          && creates[1].indexOf('"parent":{"key":"PRJ-81"}') > 0
           && posts.length === 1 && posts[0].indexOf("/issue/PRJ-81/worklog") > 0 && posts[0].indexOf('"timeSpentSeconds":300') > 0,
           [JSON.stringify(seen), "creates=" + creates.length + " worklogs=" + posts.length])
       }

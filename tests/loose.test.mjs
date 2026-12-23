@@ -1,4 +1,4 @@
-// Tasks made in Jira from No group, in no epic.
+// Tasks in Jira that are in no epic, and making them from No group.
 // Run: node --test tests/
 import test from "node:test"
 import assert from "node:assert/strict"
@@ -59,11 +59,8 @@ test("it's made with no parent, in the project and as the type picked", () => {
   const body = plain(C.issueBody(C.meta("4", [{ fieldId: "assignee" }]), what))
   assert.equal(body.fields.parent, undefined)
   assert.deepEqual(body.fields.project, { key: "PRJ" })
-  assert.deepEqual(body.properties, [{ key: "task-groups", value: { id: "m1", loose: true } }])
+  assert.deepEqual(body.properties, [{ key: "task-groups", value: { id: "m1" } }])
   assert.equal(C.nextToCreate(waiting, NOW, me).id, "m1")
-  // An epic, or a task in one, isn't marked so.
-  const inEpic = C.order(add(start, "m2", "Pay", "jira-1", ""), "m2", me)
-  assert.deepEqual(plain(C.issueBody(C.meta("4", []), inEpic)).properties[0].value, { id: "m2" })
 })
 
 test("the fields Jira wants are kept with the task, and gone once it's made", () => {
@@ -159,28 +156,28 @@ test("moving a task into one asks, and says where it goes", () => {
   assert.equal(M.sendsToJira(M.addTask(start, "x", "", "s1", NOW), "s1", ""), null)
 })
 
-test("a sync keeps those made from No group, and shows no others outside an epic", () => {
-  const mark = { id: "m1", loose: true }
-  let d = J.sync(loose, [site], [issue(81, "Call them", TASK, undefined, mark), issue(90, "Other"), issue(91, "Was in an epic", TASK, undefined, { id: "x" })], me, NOW)
-  assert.deepEqual(plain(d.tasks.map(t => [t.id, t.title, t.groupId, t.jira.key])), [["m1", "Call them", "", "PRJ-81"]])
+test("the user's tasks in no epic show under No group, whoever made them", () => {
+  const big = issue(95, "Initiative", { id: "8", name: "Initiative", hierarchyLevel: 2 })
+  let d = J.sync(loose, [site], [issue(81, "Call them"), issue(90, "Other"), big, issue(1, "Website", site.fields.issuetype)], me, NOW)
+  assert.deepEqual(plain(d.tasks.map(t => [t.id, t.title, t.groupId, t.jira.key])), [["jira-90", "Other", "", "PRJ-90"], ["m1", "Call them", "", "PRJ-81"]])
   roundTrips(d)
+  // Time on them goes on them.
+  assert.equal(M.worklogTarget(d, find(d, "jira-90")), "PRJ-90")
   // The search can lag behind a new one.
   assert.ok(find(J.sync(loose, [site], [], me, NOW), "m1"))
-  // Later, one that's gone from the search is gone here.
-  assert.equal(find(J.sync(d, [site], [], me, NOW + 60 * MIN), "m1"), null)
-  // On another computer it shows too.
-  d = J.sync(start, [site], [issue(81, "Call", TASK, undefined, mark)], me, NOW)
-  assert.deepEqual([d.tasks[0].groupId, d.tasks[0].jira.key], ["", "PRJ-81"])
+  // Later, one that's gone from the search is gone here, unless Jira didn't send everything.
+  assert.equal(J.sync(d, [site], [], me, NOW + 60 * MIN).tasks.length, 0)
+  assert.equal(J.sync(d, [site], [], me, NOW + 60 * MIN, { complete: false }).tasks.length, 2)
 })
 
 test("a sync finds one whose request got no answer", () => {
-  const d = J.sync(C.claimed(waiting, "m1", NOW), [site], [issue(81, "Call", TASK, undefined, { id: "m1", loose: true })], me, NOW)
+  const d = J.sync(C.claimed(waiting, "m1", NOW), [site], [issue(81, "Call", TASK, undefined, { id: "m1" })], me, NOW)
   assert.equal(d.tasks.length, 1)
   assert.equal(find(d, "m1").jira.key, "PRJ-81")
 })
 
 test("put in an epic in Jira it moves to its group, and back", () => {
-  const mark = { id: "m1", loose: true }
+  const mark = { id: "m1" }
   let d = J.sync(loose, [site], [issue(81, "Call", TASK, site, mark)], me, NOW)
   assert.equal(find(d, "m1").groupId, "jira-1")
   d = J.sync(d, [site], [issue(81, "Call", TASK, undefined, mark)], me, NOW)
@@ -192,7 +189,7 @@ test("put in an epic in Jira it moves to its group, and back", () => {
 })
 
 test("its subtasks show under it, even once it's somebody else's", () => {
-  const mark = { id: "m1", loose: true }, parent = issue(81, "Call", TASK, undefined, mark), sub = issue(82, "Dial", SUB, parent)
+  const mark = { id: "m1" }, parent = issue(81, "Call", TASK, undefined, mark), sub = issue(82, "Dial", SUB, parent)
   let d = J.sync(loose, [site], [parent, sub], me, NOW)
   assert.deepEqual([find(d, "jira-82").parentId, find(d, "jira-82").groupId], ["m1", ""])
   assert.deepEqual(plain(J.missingParents([sub])), ["81"])
@@ -206,9 +203,8 @@ test("disconnecting takes the ones in Jira away", () => {
   assert.equal(find(J.forget(loose, NOW), "m1"), null)
 })
 
-test("the search asks for tasks in no epic only if the user made them", () => {
-  assert.equal(J.TASK_JQL, "assignee = currentUser() AND (parent is not EMPTY OR issuetype in subTaskIssueTypes() OR creator = currentUser())"
-    + " AND (statusCategory != Done OR updated >= -14d)")
+test("the search asks for all the user's tasks", () => {
+  assert.equal(J.TASK_JQL, "assignee = currentUser() AND (statusCategory != Done OR updated >= -14d)")
 })
 
 test("the project offered first is the one most used here", () => {
@@ -228,6 +224,6 @@ test("No group can be reached with Jira on and nothing here yet", () => {
 })
 
 test("statuses are asked only for the projects of tasks in epics", () => {
-  assert.deepEqual(plain(J.projects([issue(90, "Other"), issue(81, "Call", TASK, undefined, { id: "m1", loose: true })])), [])
+  assert.deepEqual(plain(J.projects([issue(90, "Other"), issue(81, "Call", TASK, undefined, { id: "m1" })])), [])
   assert.deepEqual(plain(J.projects([issue(11, "Pay", TASK, site), issue(90, "Other")])), ["PRJ"])
 })

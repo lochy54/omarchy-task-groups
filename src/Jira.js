@@ -45,9 +45,7 @@ function cleanToken(text) {
 // The user's epics, and those made here for somebody else: sync() tells them
 // from the others the user created.
 var EPIC_JQL = "(assignee = currentUser() OR creator = currentUser()) AND issuetype = Epic AND statusCategory != Done"
-// Those in no epic are for the ones made here: see epicOf() and Create.isLoose().
-var TASK_JQL = "assignee = currentUser() AND (parent is not EMPTY OR issuetype in subTaskIssueTypes() OR creator = currentUser())"
-  + " AND (statusCategory != Done OR updated >= -14d)"
+var TASK_JQL = "assignee = currentUser() AND (statusCategory != Done OR updated >= -14d)"
 var FIELDS = ["summary", "status", "parent", "issuetype", "updated", "assignee"]
 var STATUS_OF = { "new": "todo", "indeterminate": "in_progress", "done": "done" }
 
@@ -64,17 +62,22 @@ function isSubtask(fields) {
   return !!(fields && fields.issuetype && (fields.issuetype.subtask === true || fields.issuetype.hierarchyLevel === -1))
 }
 
+// Whether it's an epic, or something that holds epics.
+function isAbove(fields) {
+  return !!(fields && fields.issuetype && fields.issuetype.hierarchyLevel > 0)
+}
+
 // The epic a task is in, while it isn't done.
 function epicOf(issue) {
   var parent = issue.fields.parent
   return valid(parent) && isEpic(parent.fields) && category(parent.fields) !== "done" ? parent : null
 }
 
-// Where a task goes: { epic }, null for one made here in no epic. null when
-// it doesn't show.
+// Where a task goes: { epic }, null for one in no epic. null when it doesn't
+// show: what's above tasks, and what's in an epic that's done.
 function placeFor(issue) {
   var epic = epicOf(issue)
-  return epic || (!issue.fields.parent && !isEpic(issue.fields) && Create.isLoose(issue)) ? { epic: epic } : null
+  return epic || (!issue.fields.parent && !isAbove(issue.fields)) ? { epic: epic } : null
 }
 
 // The tasks the user's subtasks are in that a search didn't find, being
@@ -183,8 +186,8 @@ function forget(data, nowMs) {
 }
 
 // Makes the Jira part of data match a search: epics assigned to the user, and
-// the user's tasks under an epic, or made here in none, with their subtasks. Groups and tasks made by
-// hand are left alone. options.complete is false when Jira didn't send
+// the user's tasks, in an epic or in none, with their subtasks. Groups and
+// tasks made by hand are left alone. options.complete is false when Jira didn't send
 // everything: then nothing is removed. options.steps holds projectSteps() by
 // project, and options.parents the issues missingParents() asked for.
 function sync(data, epics, tasks, account, nowMs, options) {
