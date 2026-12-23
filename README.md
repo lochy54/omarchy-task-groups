@@ -27,6 +27,15 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, and updates `git`; Omarchy in
 | --- | --- |
 | ![Search results by group, with each task's status](docs/images/search.png) | ![A new group that is also an epic in Jira, with the fields Jira asks for](docs/images/new-epic.png) |
 
+## New in 1.8
+
+- **Issue types**: bugs, stories, tasks and the rest have their icon everywhere, and you pick the type of what you create.
+- **Tasks in no epic**: the ones assigned to you show under **No group**, by their status in Jira, and you can create more there.
+- **Jira's fields, always current**: a field, a choice or a project added in Jira is there the next time you open the form.
+- **Updates tied to the Marketplace**: the button installs the exact version verified there, never anything newer.
+
+<img src="docs/images/no-group.png" alt="No group: Jira tasks under their statuses, then the ones kept only here, with the box to create a task in Jira" width="560">
+
 ## New in 1.7
 
 - **The version you have**, at the bottom of the sidebar.
@@ -80,13 +89,17 @@ Jira is off until you connect it. Open **Settings** at the bottom of the sidebar
 
 ## Updates
 
-The version you have is at the bottom of the sidebar. When there's a newer one, a button there installs it with Omarchy's own command, `omarchy plugin update lochy.task-groups --yes`. Like that command, it takes the newest code from this repository; the button only shows when that code is a published version. Nothing is installed until you press it.
+The version you have is at the bottom of the sidebar. When there's a newer one, a button there installs it. Nothing is installed until you press it.
+
+The button only shows for a version the [Omarchy Marketplace](https://plugins.omarchy.org) has verified, and installs exactly the commit it verified, whatever has been pushed here since. Before any file changes, it checks that the commit holds the version you were shown, that it follows the one you have, and that Omarchy accepts it; if not, or if you've changed the plugin's files, nothing is touched. The script is [`src/update.sh`](src/update.sh).
+
+`omarchy plugin update lochy.task-groups` works too, but takes the newest code from this repository, verified or not.
 
 ## Data and privacy
 
 - **Your tasks are kept on your computer**, in `~/.local/share/omarchy-task-groups/tasks.json`.
-- **Updates**: when you open the panel, at most once an hour, it asks GitHub for this repository's versions (`git ls-remote`). It sends nothing about you or your tasks, and you can turn it off in Settings.
-- **Jira**: with Jira off, that's the only network request. With Jira on, it also contacts `https://<your site>.atlassian.net`, and nothing else: [every request is listed here](docs/jira.md#what-it-asks-jira).
+- **Updates**: when you open the panel, at most once an hour, it asks GitHub for this repository's versions (`git ls-remote`). Only when there's a newer one, it reads the Marketplace's public catalog (`https://plugins.omarchy.org/catalog.json`) to see which commit is verified, and when you press the button, it gets that commit from GitHub. It sends nothing about you or your tasks, and you can turn it off in Settings.
+- **Jira**: with Jira off, those are the only network requests. With Jira on, it also contacts `https://<your site>.atlassian.net`, and nothing else: [every request is listed here](docs/jira.md#what-it-asks-jira).
 - **Your token** is kept in `~/.config/omarchy-task-groups/jira-token`, readable only by you. It's never written to a log or to Omarchy's settings, and never appears in a process list.
 
 The plugin's service owns the tasks file, and the bar on every monitor shares it. Every save is a read-modify-write under a lock (`tasks.lock`, next to the file), so a writer never replaces a version it hasn't read. The file is read by a helper process, never by blocking the shell. If a save fails (a full disk, a read-only folder), your changes stay in the panel, a message says so, and saving is retried every few seconds.

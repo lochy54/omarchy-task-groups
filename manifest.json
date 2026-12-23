@@ -75,7 +75,7 @@
           "Off"
         ],
         "defaultValue": "On",
-        "description": "Asks GitHub for a newer version when you open the panel, at most once an hour. Nothing is installed until you press Update."
+        "description": "Asks GitHub for a newer version when you open the panel, at most once an hour, and offers it once the Marketplace has verified it. Nothing is installed until you press Update."
       },
       {
         "key": "jira",

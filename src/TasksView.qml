@@ -851,7 +851,7 @@ Item {
         bottomPadding: Style.space(4)
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
-        text: !root.updates ? "" : root.updates.stage === "failed" ? root.strings.t("update.failed").arg("omarchy plugin update " + root.updates.id)
+        text: !root.updates ? "" : root.updates.stage === "failed" ? root.strings.t("update.failed")
           : root.strings.t("update.version").arg(root.updates.version)
         color: root.updates && root.updates.stage === "failed" ? Commons.Color.urgent : Util.alpha(root.fg, 0.55)
         font.family: Style.font.family

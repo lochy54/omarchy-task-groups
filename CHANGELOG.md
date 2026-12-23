@@ -1,9 +1,10 @@
 # Changelog
 
-## 1.8.0 (not released yet)
+## 1.8.0 (2026-12-23)
 
+- The Update button shows only for a version the Omarchy Marketplace has verified, and installs exactly that commit. Before, it used Omarchy's update command, which takes the newest code, so something pushed after you were shown the version could have been installed instead.
 - Tasks assigned to you that are in no epic now show, under **No group**. Each tab there lists them by their status in Jira, and then the ones you keep only here. Deleting an epic moves your tasks there.
-- Tasks you keep here only, in an epic's group sit in the plainest status of each kind, such as To Do or In Progress, not just the first one Jira lists.
+- Tasks you keep here only in an epic's group sit in the plainest status of each kind, such as To Do or In Progress, not just the first one Jira lists.
 - Create a task in Jira that isn't in an epic: under **No group**, tick **Create the task in Jira** and pick the project and the type. It stays under No group, with its status, time and subtasks, like any task from Jira. Without the tick, a task there stays in the widget, as before.
 - Every task and subtask from Jira shows its type, such as bug, story or task, with an icon: in the sidebar, in the lists and at the top of its page. Hover over it for the name.
 - Pick the type of a new task or subtask under the field you type it in, or with Ctrl+T. The types are those your Jira project has. You can pick one when moving a task of your own to an epic, too.

@@ -10,22 +10,23 @@ function newer(a, b) {
   return false
 }
 
-// The version to offer over current, or "". text is git ls-remote's: a commit,
-// a tab and a ref per line. An update installs HEAD, so only a version tagged
-// on HEAD counts: commits pushed since, not published yet, are never offered.
-function offered(text, current) {
-  var best = parts(current)
-  if (!best) return ""
-  var refs = String(text).split("\n").map(function(line) { return /^([0-9a-f]{40,64})\t(\S+)$/.exec(line) })
-    .filter(function(m) { return m !== null })
-  var head = refs.filter(function(m) { return m[2] === "HEAD" })[0]
-  var found = ""
-  refs.forEach(function(m) {
-    var tag = /^refs\/tags\/v([\d.]+)(\^\{\})?$/.exec(m[2])
-    var version = tag && head && m[1] === head[1] ? parts(tag[1]) : null
-    if (!version || !newer(version, best)) return
-    best = version
-    found = version.join(".")
+// The versions newer than current, oldest first: { version, commit }. text is
+// git ls-remote's: a commit, a tab and a ref per line. An annotated tag has a
+// second line, ending in ^{}, with its commit.
+function releases(text, current) {
+  var mine = parts(current), commits = {}
+  if (!mine) return []
+  String(text).split("\n").forEach(function(line) {
+    var m = /^([0-9a-f]{40})\trefs\/tags\/v([\d.]+)(\^\{\})?$/.exec(line)
+    var version = m ? parts(m[2]) : null
+    if (version && newer(version, mine) && (m[3] || !commits[version.join(".")])) commits[version.join(".")] = m[1]
   })
-  return found
+  return Object.keys(commits).sort(function(a, b) { return newer(parts(a), parts(b)) ? 1 : -1 })
+    .map(function(version) { return { version: version, commit: commits[version] } })
+}
+
+// The one to offer: the release whose commit the Marketplace verified, or null.
+function verified(releases, commit) {
+  commit = String(commit).trim()
+  return releases.filter(function(r) { return r.commit === commit })[0] || null
 }

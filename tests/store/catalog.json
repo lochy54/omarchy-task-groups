@@ -1,0 +1,10 @@
+{
+  "plugins": [
+    {
+      "id": "lochy.task-groups",
+      "repo": "https://github.com/lochy54/omarchy-task-groups",
+      "verificationSnapshotStatus": "verified",
+      "verificationCommit": "1111111111111111111111111111111111111111"
+    }
+  ]
+}

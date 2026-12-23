@@ -44,7 +44,8 @@
 //               the others in no epic
 //   alert       a timer running for hours is told once each time they go by, with
 //               a title that can't pass for markup or an option
-//   update      a newer version is found once and offered, unless turned off; it
+//   update      the newer version the Marketplace verified is found once and
+//               offered, not one it hasn't, unless turned off; it
 //               isn't installed while an edit is unsaved, a failure is told, and
 //               an update outlives the plugin it reloads (run.sh checks)
 //   jira-switch a worklog made for one site is never sent to another
@@ -843,6 +844,7 @@ ShellRoot {
       switch (step++) {
       case 0:
         u.texts = Quickshell.env("TG_I18N")
+        u.installScript = Quickshell.env("TG_INSTALL")
         a.applySettings({ updates: "Off" })
         u.look()                              // not wanted
         a.applySettings({})

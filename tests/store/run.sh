@@ -16,11 +16,13 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
   cp -r "$here/../../i18n" "$work/i18n"
   mkdir "$work/bin"
   printf '#!/bin/sh\nline=$(printf "%%s|" "$@")\necho "$line" >> "%s/told"\n' "$work" > "$work/bin/omarchy-notification-send"
-  # Stand-ins for git, which finds 1.7.0, and for Omarchy's update command,
-  # which fails the first time. The second time it outlives the shell.
+  # Stand-ins for git, which finds 1.7.0 and a 1.8.0 not verified yet; for curl,
+  # with the Marketplace's catalog in catalog.json; and for the script that installs, which fails
+  # the first time. The second time it outlives the shell.
   sha=1111111111111111111111111111111111111111
-  printf '#!/bin/sh\necho "$@" >> "%s/asked"\nprintf "%%s\\tHEAD\\n%%s\\trefs/tags/v1.7.0\\n" %s %s\n' "$work" "$sha" "$sha" > "$work/bin/git"
-  printf '#!/bin/sh\necho "$@" >> "%s/ran"\n[ "$(wc -l < "%s/ran")" -gt 1 ] || exit 1\nsleep 3\n' "$work" "$work" > "$work/bin/omarchy-plugin-update"
+  printf '#!/bin/sh\necho "$@" >> "%s/asked"\nprintf "%%s\\trefs/tags/v1.7.0\\n%%s\\trefs/tags/v1.8.0\\n" %s 2222222222222222222222222222222222222222\n' "$work" "$sha" > "$work/bin/git"
+  printf '#!/bin/sh\necho "$@" >> "%s/catalogs"\ncat "%s"\n' "$work" "$here/catalog.json" > "$work/bin/curl"
+  printf '#!/bin/sh\necho "$2 $3 $4 $5" >> "%s/ran"\n[ "$(wc -l < "%s/ran")" -gt 1 ] || exit 1\nsleep 3\n' "$work" "$work" > "$work/bin/install-version"
   chmod +x "$work/bin/"*
   fake=""
   case "$scenario" in jira*)
@@ -123,7 +125,7 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
     mkdir -m 700 "$work/data/omarchy-task-groups"
     flock "$work/data/omarchy-task-groups/tasks.lock" sleep 4 &
   fi
-  out=$(PATH="$work/bin:$PATH" TG_TOLD="$work/told" TG_I18N="$work/i18n" TG_SCENARIO=$scenario TG_JIRA_FAKE=$fake XDG_CONFIG_HOME="$work/confighome" XDG_DATA_HOME="$work/data" \
+  out=$(PATH="$work/bin:$PATH" TG_TOLD="$work/told" TG_INSTALL="$work/bin/install-version" TG_I18N="$work/i18n" TG_SCENARIO=$scenario TG_JIRA_FAKE=$fake XDG_CONFIG_HOME="$work/confighome" XDG_DATA_HOME="$work/data" \
     timeout 60 qs -p "$work/config" 2>&1)
   echo "$scenario:"
   printf '%s\n' "$out" | grep -E 'qml.*: |ERROR' | sed 's/^.*qml[^:]*: /  /'
@@ -137,7 +139,8 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
     sleep 3
     echo "  asked: $(cat "$work/asked")"
     echo "  told: $(cat "$work/told" 2>/dev/null)"
-    [ "$(wc -l < "$work/asked")" = 1 ] && [ "$(sort -u "$work/ran")" = "lochy.task-groups --yes" ] && [ "$(wc -l < "$work/ran")" = 2 ] \
+    [ "$(wc -l < "$work/asked")" = 1 ] && [ "$(wc -l < "$work/catalogs")" = 1 ] \
+      && [ "$(sort -u "$work/ran")" = "https://github.com/lochy54/omarchy-task-groups $sha lochy.task-groups 1.7.0" ] && [ "$(wc -l < "$work/ran")" = 2 ] \
       && grep -q "|Task Groups 1.7.0|" "$work/told" || status=1
   fi
   chmod -R u+w "$work"
