@@ -353,9 +353,9 @@ Rectangle {
         Ui.PanelActionButton {
           visible: !root.fromJira || root.view.editor !== null
           iconText: "󰏫"
-          tooltipText: root.strings.t("item.edit")
+          tooltipText: root.strings.t(root.fromJira ? "edit.open" : "item.edit")
           foreground: root.fg
-          onClicked: root.view.edit(root.item.id)
+          onClicked: root.view.change(root.item.id)
         }
         Ui.PanelActionButton {
           visible: !root.fromJira || root.view.editor !== null

@@ -70,15 +70,19 @@ With Jira on, **New group** has a box, **Create an epic in Jira**:
 - **Keep it here only** moves it, and Jira never gets its title. The time and comments you add to it still go on the epic, or on the task it's in.
 - **Cancel** leaves it where it was.
 
-If Jira requires more fields for a task, the panel asks once and remembers them for that epic. For a task in no epic it asks each time, with your last answers filled in. **Keep it here only** is there too. If you delete, move or rename a task before it's been sent, it's created as it is by then, or not at all.
+**Jira fields**, under the type, opens the other fields Jira has for it, such as product, customer or priority, with Jira's own choices. Fill in what you want and press Enter in the field above, or **Create**. They stay filled in for the next task until you go to another page; the line shows what they hold.
+
+If a required one is missing, the panel opens them before adding the task. If Jira asks for more only once it's been sent, the panel asks under the task and remembers it for that epic; for a task in no epic it asks each time, with your last answers filled in. **Keep it here only** is there too. If you delete, move or rename a task before it's been sent, it's created as it is by then, or not at all.
 
 Your team can see what you create. A task waits, with a small hourglass, while Jira can't be reached. When a request gets no answer, Task Groups looks for the epic or task in Jira before trying again, so nothing is made twice.
 
 ## Editing
 
-**A task's title** changes in its row: press the pencil, double-click it, or press E. Enter saves it in Jira, and the panel shows the new title once Jira has it. If Jira refuses, the old title stays and the panel says why, with what you typed ready to try again.
+**A task's title** changes in its row: double-click it. Enter saves it in Jira, and the panel shows the new title once Jira has it. If Jira refuses, the old title stays and the panel says why, with what you typed ready to try again.
 
-**Everything else** is in a form. Open an epic, or open a task with the tree icon, and press the pencil beside its key: you get the name, who it's assigned to, and the fields your Jira lets you change, filled in with what they hold now. Only what you change is sent. Fields of a kind the panel can't show, such as long descriptions, are listed so you can change them in Jira.
+**Everything else** is in a form. Press the pencil on a task, or E, or the pencil beside the key at the top of an epic's or a task's page: you get the type, the name, who it's assigned to, and the fields your Jira lets you change, filled in with what they hold now. Only what you change is sent. Fields of a kind the panel can't show, such as long descriptions, are listed so you can change them in Jira.
+
+**A task's type** is at the top of the form. Pick another and, if it requires a field the task hasn't filled in, the form asks for it. Jira changes some types in a plain edit; others, often because they have fields of their own, only by moving the task. Task Groups then moves it within its project: its key, its epic and its time stay, and so does its status if the new type has it. That needs Jira's **Move issues** and **Bulk change** permissions; without them nothing is saved and the form says so. An epic stays an epic, a subtask can become only another kind of subtask, and a task with subtasks is left for Jira when moving it could change their type too.
 
 If you assign it to somebody else it may leave the panel, which follows [what's yours](#what-shows-up).
 
@@ -142,7 +146,7 @@ The line at the bottom of the sidebar says how Jira is doing; click it for Setti
 - when you change a status, what Jira allows and then the change: `GET` and `POST /rest/api/3/issue/<key>/transitions`;
 - when you open an epic's page, a task's page or the form for a new epic, tick the box under No group, or add a task, what can be created: `GET /rest/api/3/project/search`, `GET /rest/api/3/issue/createmeta/<project>/issuetypes` and `/<type>`, and `GET /rest/api/3/user/assignable/search`. The people it lists are never saved;
 - when you create an epic or a task: `POST /rest/api/3/issue`, then `GET` of its status, and `PUT /rest/api/3/issue/<key>/assignee` if the project's form has no assignee. Each one carries an issue property, `task-groups`, holding a random id;
-- when you edit an epic, task or subtask: `PUT /rest/api/3/issue/<id>`, after `GET /rest/api/3/issue/<id>?expand=editmeta` for the form;
+- when you edit an epic, task or subtask: `PUT /rest/api/3/issue/<id>`, after `GET /rest/api/3/issue/<id>?expand=editmeta` for the form. For a type that needs a move: `GET /rest/api/3/mypermissions`, `POST /rest/api/3/bulk/issues/move` for that one issue, with no notification email, `GET /rest/api/3/bulk/queue/<task>` until it's done, and `GET /rest/api/3/issue/<id>` before and after;
 - when you ask to delete one, what would go and whether you may: `GET /rest/api/3/issue/<id>` and `GET /rest/api/3/mypermissions`, and both again after you confirm, then `DELETE /rest/api/3/issue/<id>`;
 - each timer session, the worklog: `POST /rest/api/3/issue/<key>/worklog`, and `GET` of that issue's worklogs when an earlier try may have gone through.
 

@@ -27,13 +27,13 @@ Item {
   signal edited(string id)
 
   // What Jira's search may not know yet: see Edit.settle().
-  property var edits: ({ titles: {}, gone: {} })
+  property var edits: ({ titles: {}, types: {}, gone: {} })
 
   function reset() {
     titles = {}
     removal = null
     editing = null
-    edits = { titles: {}, gone: {} }
+    edits = { titles: {}, types: {}, gone: {} }
   }
 
   function issueOf(id) {
@@ -111,16 +111,20 @@ Item {
       })
     }, function(why) { fail(why, "") })
     var issue = Edit.issueOf(store.data_, id)
-    if (issue) jira.creator.loadPeople(Jira.project(issue.key))
+    if (!issue) return
+    jira.creator.loadPeople(Jira.project(issue.key))
+    if (!issue.epic) jira.creator.needTypes(Jira.project(issue.key))
   }
 
   function close() { editing = null }
 
-  // now: { name, assignee, values }.
-  function save(now) {
+  // now: { name, assignee, values, type }. target: what Jira asks for that type,
+  // when it's another one: see Create.meta().
+  function save(now, target) {
     if (!editing || !editing.form || editing.busy) return
-    var id = editing.id, form = editing.form, fields = Edit.changes(form, now)
-    if (Object.keys(fields).length === 0) {
+    var id = editing.id, form = editing.form, plan = Edit.plan(form, target, now), fields = plan.fields
+    var nothing = Object.keys(fields).length === 0
+    if (nothing && !plan.move) {
       editing = null
       return edited(id)
     }
@@ -128,6 +132,14 @@ Item {
     editing = mine
     function fail(problem, detail) {
       if (editing === mine) editing = { id: id, form: form, busy: false, problem: problem, detail: detail }
+    }
+    function saved() {
+      // Whose it is decides what the panel shows, and a new type may have
+      // started it over.
+      if (fields.assignee !== undefined || now.type !== form.type) jira.again = true
+      if (editing !== mine) return
+      editing = null
+      edited(id)
     }
     jira.ask(function(next) {
       var issue = root.issueOf(id)
@@ -137,20 +149,87 @@ Item {
         fail("gone", "")
         return next()
       }
-      jira.request("PUT", "/rest/api/3/issue/" + issue.id, JSON.stringify({ fields: fields }), function(reply) {
-        if (!reply.ok) fail(trouble(reply), Create.reason(reply.json))
-        else if (!jira.stale()) {
-          if (fields.summary) keepTitle(id, issue.id, fields.summary)
-          // Whose it is decides what the panel shows.
-          if (fields.assignee !== undefined) jira.again = true
-          if (editing === mine) {
-            editing = null
-            edited(id)
+      function put() {
+        if (editing !== mine) return next()
+        jira.request("PUT", "/rest/api/3/issue/" + issue.id, JSON.stringify({ fields: fields }), function(reply) {
+          if (!reply.ok) fail(trouble(reply), Create.reason(reply.json))
+          else if (!jira.stale()) {
+            if (fields.summary) keepTitle(id, issue.id, fields.summary)
+            if (fields.issuetype) keepType(id, issue.id, Model.find(form.swaps, now.type))
+            if (plan.move) return move(id, issue, plan.move, fail, saved, next)
+            saved()
           }
-        }
+          next()
+        })
+      }
+      if (!plan.move) return put()
+      // Asked first, so that the rest isn't saved without the type.
+      jira.read("GET", "/rest/api/3/mypermissions?issueId=" + issue.id + "&permissions=MOVE_ISSUES,BULK_CHANGE", "", function(reply) {
+        var may = reply.ok ? reply.json.permissions || {} : {}
+        function has(name) { return !!may[name] && may[name].havePermission === true }
+        if (!reply.ok) fail(trouble(reply), Create.reason(reply.json))
+        else if (!has("MOVE_ISSUES") || !has("BULK_CHANGE")) fail("move", "")
+        else return nothing ? move(id, issue, plan.move, fail, saved, next) : put()
         next()
       })
     }, function(why) { fail(why, "") })
+  }
+
+  // Moves an issue to a type Jira doesn't change it to in an edit. Jira queues
+  // the move, so its end is waited for, at most a minute.
+  function move(id, issue, to, fail, saved, next) {
+    var project = Jira.project(issue.key), path = "/rest/api/3/issue/" + issue.id + "?fields=issuetype,parent"
+    function end(problem, detail) {
+      if (problem === "unsure") jira.again = true
+      fail(problem, detail)
+      next()
+    }
+    // No answer to a request that changes something: it may have gone through.
+    function lost(reply) { return ["network", "server", "reply", "large"].indexOf(reply.problem) >= 0 }
+    jira.read("GET", path, "", function(reply) {
+      if (!reply.ok) return end(trouble(reply), Create.reason(reply.json))
+      var parent = reply.json.fields && reply.json.fields.parent, tries = 0
+      var body = Edit.moveBody(project, { id: issue.id, parent: parent && Model.JIRA_ID.test(parent.id) ? parent.id : "" }, to)
+      jira.request("POST", "/rest/api/3/bulk/issues/move", JSON.stringify(body), function(reply) {
+        if (jira.stale()) return next()
+        if (!reply.ok) return end(lost(reply) ? "unsure" : reply.problem === "rejected" ? "notMoved" : trouble(reply), Create.reason(reply.json))
+        var task = String(reply.json.taskId)
+        if (!/^[A-Za-z0-9-]{1,64}$/.test(task)) return end("unsure", "")
+        function look() {
+          if (jira.stale()) return next()
+          jira.read("GET", "/rest/api/3/bulk/queue/" + task, "", function(reply) {
+            var went = reply.ok ? Edit.moved(reply.json, issue.id) : null
+            if (went && !went.ok) return end("notMoved", went.detail)
+            if (went) return check()
+            if (++tries >= 40) return end("unsure", "")
+            pause.then = look
+            pause.start()
+          })
+        }
+        look()
+      })
+      // The type it has now is what counts.
+      function check() {
+        jira.read("GET", path, "", function(reply) {
+          var type = reply.ok && reply.json.fields ? reply.json.fields.issuetype : null
+          if (!type || String(type.id) !== to.type) return end("unsure", "")
+          keepType(id, issue.id, type)
+          saved()
+          next()
+        })
+      }
+    })
+  }
+  Timer {
+    id: pause
+    property var then: null
+    interval: 1500
+    onTriggered: then()
+  }
+
+  function keepType(id, issueId, type) {
+    edits.types[issueId] = { type: type, until: Date.now() + 60000 }
+    store.apply(Edit.retyped(store.data_, id, type))
   }
 
   // ---- deleting: Jira says first what would go, and whether the user may

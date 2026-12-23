@@ -152,6 +152,12 @@ Item {
     if (!people[project]) loadPeople(project)
   }
 
+  // The same for the form under a new task, which shows what was read last until
+  // it's opened.
+  function knowTaskMeta(project, kind, type) {
+    if (!metas[metaKey(project, kind, type)]) loadMeta(project, kind, type)
+  }
+
   // The types of a project, for the choice of one. They seldom change.
   function needTypes(project) {
     if (typesAt[project] && Date.now() - typesAt[project] < 5 * 60000) return

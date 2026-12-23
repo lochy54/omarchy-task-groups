@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "Create.js" as Create
 import "Edit.js" as Edit
 import "Jira.js" as Jira
 
@@ -26,6 +27,30 @@ Page {
   readonly property color fg: Commons.Color.popups.text
 
   property string assignee: ""
+  property string type: ""
+  // The types it can have: those Jira changes it to in an edit, and the rest of
+  // the project's.
+  readonly property string project: issue ? Jira.project(issue.key) : ""
+  readonly property var types: {
+    if (!form || form.kind === "") return []
+    var easy = Create.types(form.swaps, form.kind), all = creator ? creator.types[project + "/" + form.kind] || [] : []
+    return all.concat(easy.filter(function(t) { return !all.some(function(o) { return o.id === t.id }) }))
+  }
+  readonly property bool retyping: form !== null && type !== form.type
+  // What Jira asks for another type, null until it has said.
+  readonly property var target: retyping && creator ? creator.metas[creator.metaKey(project, form.kind, type)] || null : null
+  readonly property var asked: form ? Edit.asks(form, target) : { fields: [], blocked: [] }
+  // Moving it would give its subtasks any of the project's subtask types.
+  readonly property bool shuffles: retyping && form.subtasks > 0 && !form.swaps.some(function(t) { return String(t.id) === root.type })
+    && creator !== null && (creator.types[project + "/subtask"] || []).length > 1
+
+  function setType(id) {
+    type = id
+    wrong = []
+    if (!retyping || !creator) return
+    creator.problem = ""
+    creator.needTaskMeta(project, form.kind, id)
+  }
   property var values: ({})
   property var wrong: []
   property bool nameWrong: false
@@ -56,6 +81,7 @@ Page {
     filled = form
     name.text = form.name
     assignee = form.assignee
+    type = form.type
     values = Object.assign({}, form.values)
     name.forceActiveFocus()
   }
@@ -71,13 +97,14 @@ Page {
   }
 
   function submit() {
-    if (!form || state_.busy) return
-    var now = { name: name.text, assignee: assignee, values: values }
+    if (!form || state_.busy || !ready_) return
+    var now = { name: name.text, assignee: assignee, values: values, type: type }
     nameWrong = Edit.cleanTitle(name.text) === ""
     if (nameWrong) return name.forceActiveFocus()
-    wrong = Edit.wrong(form, now)
-    if (wrong.length === 0) editor.save(now)
+    wrong = Edit.wrong(form, now).concat(target ? Edit.missing(asked.fields, values) : [])
+    if (wrong.length === 0) editor.save(now, target)
   }
+  readonly property bool ready_: !retyping || (target !== null && asked.blocked.length === 0 && !shuffles)
 
   function cancel() {
     if (deleting && removal) return editor.cancelDelete()   // closes this page, if it can
@@ -137,13 +164,32 @@ Page {
   }
   function problemText() {
     var p = state_ ? state_.problem : ""
-    return p === "" ? "" : strings.t((p === "denied" || p === "gone" ? "edit.error." : "create.error.") + p) + (state_.detail ? " " + state_.detail : "")
+    return p === "" ? "" : strings.t((["denied", "gone", "move", "notMoved", "unsure"].indexOf(p) >= 0 ? "edit.error." : "create.error.") + p) + (state_.detail ? " " + state_.detail : "")
   }
 
   Column {
     visible: !root.deleting && root.form !== null
     width: parent.width
     spacing: Style.space(6)
+
+    TypePicker {
+      visible: root.types.length > 1
+      width: parent.width
+      types: root.types
+      current: root.type
+      strings: root.strings
+      onPicked: function(id) { if (!root.state_.busy) root.setType(id) }
+    }
+    // Why it can't have that type here, or that Jira is being asked.
+    Label {
+      readonly property bool asking: root.retyping && root.target === null && root.creator !== null && root.creator.problem === ""
+      visible: root.retyping && (!root.ready_)
+      color: asking ? Util.alpha(root.fg, 0.65) : Commons.Color.urgent
+      text: !visible ? "" : root.shuffles ? root.strings.t("edit.type.subtasks")
+        : root.asked.blocked.length > 0 ? root.strings.t("edit.type.blocked").arg(root.asked.blocked.join(", "))
+        : asking || root.creator === null ? root.strings.t("move.loading")
+        : root.strings.t("create.error." + root.creator.problem) + (root.creator.detail ? " " + root.creator.detail : "")
+    }
 
     Label { text: root.strings.t("create.name") + " *"; color: root.nameWrong ? Commons.Color.urgent : Util.alpha(root.fg, 0.75) }
     Ui.TextField {
@@ -173,7 +219,7 @@ Page {
 
     FieldForm {
       width: parent.width
-      fields: root.form ? root.form.fields : []
+      fields: root.asked.fields
       strings: root.strings
       values: root.values
       wrong: root.wrong
@@ -200,7 +246,7 @@ Page {
       text: root.strings.t("edit.save")
       bordered: true
       selected: true
-      enabled: root.state_ !== null && !root.state_.busy
+      enabled: root.state_ !== null && !root.state_.busy && root.ready_
       opacity: enabled ? 1 : 0.5
       foreground: root.fg
       onClicked: root.submit()

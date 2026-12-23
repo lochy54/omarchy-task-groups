@@ -238,3 +238,28 @@ test("order: what a waiting task is made as, by where it is and what it says now
   assert.equal(C.order(M.setGroup(d, "m1", "", NOW), "m1", me), null)
   assert.equal(C.order(M.removeTask(d, "m1"), "m1", me), null)
 })
+
+test("fields filled in for one task are its own, not the epic's", () => {
+  const start = J.sync(M.empty(), [epic(1)], [], me, NOW)
+  let d = M.change(start, x => { M.withFill(M.find(x.groups, "jira-1").jira, { customfield_1: "10", customfield_2: "x" }) })
+  const add = (id, fill) => M.forJira(M.addTask(d, "Fix", "jira-1", id, NOW), id, null, "", fill)
+  const values = (x, id) => plain(C.order(x, id, me).values)
+  assert.deepEqual(values(add("m1"), "m1"), { customfield_1: "10", customfield_2: "x" })
+  const own = add("m2", { customfield_1: "11", customfield_2: "" })
+  assert.deepEqual(values(own, "m2"), { customfield_1: "11" })
+  // Emptied on purpose, so not the epic's either.
+  assert.deepEqual(values(add("m3", { customfield_1: "" }), "m3"), {})
+  assert.ok(M.same(M.parse(M.serialize(own)), own))
+  // What Jira wanted besides is kept with it, and for the epic's next tasks.
+  const again = C.retry(C.refused(own, "m2", "fields", ""), "m2", { customfield_3: "z" })
+  assert.deepEqual(values(again, "m2"), { customfield_1: "11", customfield_3: "z" })
+  assert.deepEqual(plain(M.find(again.groups, "jira-1").jira.fill), { customfield_1: "10", customfield_2: "x", customfield_3: "z" })
+})
+
+test("the form starts with Jira's usual choices, and sums itself up in a line", () => {
+  const m = C.meta("2", META)
+  const v = C.startOf(m, { customfield_1: "10" })
+  assert.deepEqual(plain(v), { priority: "3", customfield_1: "10" })
+  assert.equal(C.summary(m.fields, { ...v, customfield_2: ["20", "21"], labels: "a b", customfield_6: "acc-1", duedate: "" }, [{ value: "acc-1", label: "Luca" }]),
+    "Fornitore: Rossi · Priorità: Media · Prodotto: A, B · Etichette: a b · Referente: Luca")
+})

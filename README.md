@@ -27,6 +27,12 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, and updates `git`; Omarchy in
 | --- | --- |
 | ![Search results by group, with each task's status](docs/images/search.png) | ![A new group that is also an epic in Jira, with the fields Jira asks for](docs/images/new-epic.png) |
 
+## New in 1.9
+
+- **Change a task's type**: a task that turns out to be a bug becomes one from its edit form, which asks for what bugs require.
+- **All of Jira's fields on a new task**: open **Jira fields** under it for the product, the priority and whatever else your project has.
+- **The pencil opens everything**: type, title, fields and who it's assigned to, straight from the list.
+
 ## New in 1.8
 
 - **Issue types**: bugs, stories, tasks and the rest have their icon everywhere, and you pick the type of what you create.

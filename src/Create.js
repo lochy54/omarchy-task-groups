@@ -49,21 +49,22 @@ function refused(data, id, problem, detail) {
 }
 
 // Tries again, with these values for the fields Jira asked for. The epic's
-// group remembers them for its next tasks; in no epic, the task does.
+// group remembers them for its next tasks; in no epic, or with fields of its
+// own, the task does.
 function retry(data, id, values) {
   return update(data, id, function(t, d) {
     t.create = Object.assign(t.create, { attempts: 0, triedAt: null, problem: "", detail: "" })
     if (!values) return
-    var into = Model.find(d.groups, t.groupId)
-    into = into && into.jira || t.create
-    Model.withFill(into, Object.assign({}, into.fill, values))
+    var group = Model.find(d.groups, t.groupId), epic = group && group.jira
+    if (epic) Model.withFill(epic, Object.assign({}, epic.fill, values))
+    if (!epic || t.create.asked) Model.withFill(t.create, Object.assign({}, t.create.fill, values))
   })
 }
 
 // The values known for a waiting task's fields.
 function filled(data, task) {
   var group = Model.find(data.groups, task.groupId)
-  return (group && group.jira || task.create).fill || {}
+  return (group && group.jira && !task.create.asked ? group.jira : task.create).fill || {}
 }
 
 // Leaves a task here only, with its subtasks, their time going on the epic.
@@ -276,6 +277,24 @@ function valueFor(field, raw) {
   if (field.kind === "number") return /^-?\d+([.,]\d+)?$/.test(text) ? Number(text.replace(",", ".")) : null
   if (field.kind === "date") return /^\d{4}-\d{2}-\d{2}$/.test(text) && !isNaN(Date.parse(text)) ? text : null
   return text
+}
+
+// The values to start a form with: Jira's usual choices, then what's known.
+function startOf(meta, known) {
+  var out = {}
+  meta.fields.forEach(function(f) { if (f.initial) out[f.id] = f.initial })
+  return Object.assign(out, known)
+}
+
+// What's filled in, for one line: "Product: Web · Customer: Acme".
+function summary(fields, values, people) {
+  return fields.filter(function(f) { return !blank(values[f.id]) }).map(function(f) {
+    var from = f.kind === "user" ? people || [] : f.options
+    return f.name + ": " + [].concat(values[f.id]).map(function(v) {
+      var o = from.filter(function(o) { return o.value === v })[0]
+      return Model.cleanLine(o ? o.label : v, 60)
+    }).join(", ")
+  }).join(" · ")
 }
 
 // The ids of the fields still missing, or not filled in right.

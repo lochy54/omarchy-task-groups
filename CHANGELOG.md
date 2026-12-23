@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0 (2026-12-23)
+
+- Change the type of a task or subtask from Jira, such as a task that is really a bug, at the top of its edit form. If the new type requires a field the task doesn't have, the form asks for it. Where Jira changes the type only by moving the task, Task Groups does that, in the same project and the same epic, if you have Jira's permission.
+- **Jira fields**, under a new task or subtask, opens every field Jira has for its type, such as product, customer or priority. Before, only the required ones were asked for, after the task was added. A required one that's missing is now asked for before.
+- The pencil on a task from Jira, or E, opens its whole form. Before, it changed only the title, and the form opened from the task's own page. To change just the title, double-click it.
+
 ## 1.8.0 (2026-12-23)
 
 - The Update button shows only for a version the Omarchy Marketplace has verified, and installs exactly that commit. Before, it used Omarchy's update command, which takes the newest code, so something pushed after you were shown the version could have been installed instead.

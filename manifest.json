@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "lochy.task-groups",
   "name": "Task Groups",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "author": "lochy",
   "license": "MIT",
   "description": "Tasks and subtasks in named groups, with notes, search and timers that show in the bar. Optionally works with Jira Cloud: your epics and tasks with their real statuses, created, edited and deleted from the panel, and your time logged for you.",

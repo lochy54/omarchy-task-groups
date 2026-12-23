@@ -167,6 +167,43 @@ Item {
     return type ? Object.assign({ "for": where.project + "/" + where.kind }, type) : null
   }
 
+  // The fields Jira has for what's being typed, besides its title. What they
+  // hold goes with it once they've been opened; until then, what the epic's
+  // group remembers does.
+  readonly property var makesType: pickedType(makes)
+  readonly property string makesKey: makes && makesType ? jira.creator.metaKey(makes.project, makes.kind, makesType.id) : ""
+  readonly property var makesMeta: makesKey ? jira.creator.metas[makesKey] || null : null
+  readonly property var makesFields: makesMeta ? makesMeta.fields : []
+  onMakesKeyChanged: if (makesKey && shown) jira.creator.knowTaskMeta(makes.project, makes.kind, makesType.id)
+  readonly property var remembered: home && home.jira && home.jira.fill ? home.jira.fill : {}
+  property var typed: ({})           // what the user put in, by field id
+  property bool fieldsUsed: false
+  property bool fieldsOpen: false
+  property var fieldsWrong: []
+  readonly property bool filling: fieldsOpen && makesFields.length > 0
+  readonly property var fieldValues: makesMeta ? Object.assign(Create.startOf(makesMeta, jira.creator.answers[makesKey]), remembered, typed) : {}
+
+  function openFields(open) {
+    fieldsOpen = open
+    if (!open) return focusInput()
+    fieldsUsed = true
+    taskFields.contentY = 0
+    jira.creator.needTaskMeta(makes.project, makes.kind, makesType.id)
+  }
+  readonly property var peopleThere: makes ? jira.creator.people[makes.project] || [] : []
+  function typeField(id, value) {
+    var next = Object.assign({}, typed)
+    next[id] = value
+    typed = next
+    fieldsWrong = fieldsWrong.filter(function(w) { return w !== id })
+  }
+  function forgetFields() {
+    typed = {}
+    fieldsUsed = false
+    fieldsOpen = false
+    fieldsWrong = []
+  }
+
   readonly property var queuedKeys: {
     var keys = {}
     ;(tasksData.pendingWorklogs || []).forEach(function(w) { if (w.problem === "" && w.issueKey) keys[w.issueKey] = true })
@@ -214,10 +251,12 @@ Item {
     picks = ({})
     looseInJira = false
     projectMissing = false
+    forgetFields()
     focusInput()
   }
 
   function reset() {
+    forgetFields()
     editingId = ""
     pickingId = ""
     asking = null
@@ -326,11 +365,25 @@ Item {
       projectMissing = true
       return false
     }
+    var fill = null
+    if (makes && makesMeta) {
+      // Jira wouldn't take it without these, so they're asked for first.
+      if (Create.wrong(fieldsUsed ? makesFields : makesFields.filter(function(f) { return f.required }), fieldsUsed ? fieldValues : remembered).length > 0) {
+        fieldsWrong = Create.wrong(makesFields, fieldValues)
+        openFields(true)
+        return false
+      }
+      if (fieldsUsed) {
+        fill = {}
+        makesFields.forEach(function(f) { if (fieldValues[f.id] !== undefined) fill[f.id] = fieldValues[f.id] })
+      }
+    }
+    fieldsOpen = false
     status = "todo"
     var id = Model.newId()
     // One typed in an epic's group, or in a task that's in Jira, is made there
     // too: the field says so.
-    return save(Model.forJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id, orderType(makes), looseOffered && makes ? makes.project : ""))
+    return save(Model.forJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id, orderType(makes), looseOffered && makes ? makes.project : "", fill))
   }
 
   function retryCreate(id, values) { save(Create.retry(tasksData, id, values)) }
@@ -494,6 +547,12 @@ Item {
     editingId = id
   }
 
+  // The pencil: for what's in Jira, all that can be changed there.
+  function change(id) {
+    if (fromJira(id)) openEditor(id, false)
+    else edit(id)
+  }
+
   function stopEditing() {
     editingId = ""
     refocus()
@@ -528,11 +587,12 @@ Item {
     refocus()
   }
 
-  // The page of an epic, or of a task with subtasks, has a page to change it or
-  // delete it.
-  function openEditor(toDelete) {
-    var id = page
+  // An epic or a task has a page to change it or delete it, which goes back to
+  // where it was opened.
+  property string cameFrom: ""
+  function openEditor(id, toDelete) {
     if (!editor || !Edit.issueOf(tasksData, id)) return
+    cameFrom = searching ? id : chosen
     editIssue.issueId = id
     go("edit")
     editIssue.start(id, toDelete)
@@ -641,7 +701,7 @@ Item {
       else if (event.key === Qt.Key_Right) root.showNext(LayoutMirroring.enabled ? -1 : 1)
       else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) root.moveCursor(1)
       else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) root.moveCursor(-1)
-      else if (event.key === Qt.Key_E) root.edit(id)
+      else if (event.key === Qt.Key_E) root.change(id)
       else if (event.key === Qt.Key_Delete) root.remove(id, note)
       else if (event.key === Qt.Key_Slash) searchField.start()
       else if (!note && event.key === Qt.Key_Space) root.toggleDone(id)
@@ -921,7 +981,7 @@ Item {
     anchors.fill: main
     store: root.store
     strings: root.strings
-    onClosed: root.go(issueId)
+    onClosed: root.go(root.cameFrom)
   }
 
   Item {
@@ -1010,7 +1070,7 @@ Item {
           iconText: "󰏫"
           tooltipText: root.strings.t("edit.open")
           foreground: root.fg
-          onClicked: root.openEditor(false)
+          onClicked: root.openEditor(root.page, false)
         }
         Ui.PanelActionButton {
           visible: root.editor !== null
@@ -1019,7 +1079,7 @@ Item {
           tooltipText: root.strings.t("delete.open")
           foreground: root.fg
           hoverColor: Commons.Color.urgent
-          onClicked: root.openEditor(true)
+          onClicked: root.openEditor(root.page, true)
         }
       }
 
@@ -1243,12 +1303,67 @@ Item {
       }
     }
 
+    // Its other fields, or what they hold.
+    Item {
+      id: fieldsLine
+      visible: typePicker.visible && root.makesFields.length > 0
+      anchors.top: typePicker.bottom
+      anchors.topMargin: visible ? Style.space(6) : 0
+      width: parent.width
+      height: visible ? Style.space(24) : 0
+
+      Ui.Button {
+        id: fieldsButton
+        height: parent.height
+        text: root.strings.t("fields.title")
+        iconText: root.filling ? "󰅀" : "󰅂"
+        leftAlign: true
+        foreground: root.filling ? root.pageTint : Util.alpha(root.fg, 0.8)
+        fontSize: Style.font.bodySmall
+        onClicked: root.openFields(!root.fieldsOpen)
+      }
+      Text {
+        anchors.left: fieldsButton.right
+        anchors.leftMargin: Style.space(6)
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: Create.summary(root.makesFields, root.fieldsUsed ? root.fieldValues : root.remembered, root.peopleThere)
+          || root.makesFields.map(function(f) { return f.name }).join(", ")
+        color: Util.alpha(root.fg, 0.55)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
+      }
+    }
+
+    TaskFields {
+      id: taskFields
+      visible: root.filling
+      anchors.top: fieldsLine.bottom
+      anchors.topMargin: Style.space(8)
+      anchors.bottom: parent.bottom
+      width: parent.width
+      fields: root.makesFields
+      strings: root.strings
+      values: root.fieldValues
+      people: root.peopleThere
+      wrong: root.fieldsWrong
+      fg: root.fg
+      onEdited: function(id, value) { root.typeField(id, value) }
+      onMade: {
+        if (root.submit(input.text)) input.text = ""
+        if (input.text.trim() === "") root.focusInput()
+      }
+      Keys.onEscapePressed: root.openFields(false)
+    }
+
     // Three equal tabs, or as many as an epic's tasks have statuses in Jira,
     // on more than one line when they need it.
     Flow {
       id: tabs
-      visible: !root.notes && !root.searching
-      anchors.top: typePicker.bottom
+      visible: !root.notes && !root.searching && !root.filling
+      anchors.top: fieldsLine.bottom
       anchors.topMargin: visible ? Style.space(8) : 0
       width: parent.width
       height: visible ? implicitHeight : 0
@@ -1293,6 +1408,7 @@ Item {
 
     Flickable {
       id: flick
+      visible: !root.filling
       anchors.top: tabs.bottom
       anchors.topMargin: Style.space(8)
       anchors.bottom: parent.bottom

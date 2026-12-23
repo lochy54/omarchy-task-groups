@@ -148,3 +148,89 @@ test("changes: only what the user changed is sent", () => {
   assert.deepEqual(plain(E.wrong(f, now({ customfield_1: "", customfield_3: "many" }))).sort(), ["customfield_1", "customfield_3"])
   assert.deepEqual(plain(E.wrong(f, now({}))), [])
 })
+
+// ---- another type
+
+const TASK = { id: "2", name: "Task", hierarchyLevel: 0 }, FEATURE = { id: "5", name: "Feature", hierarchyLevel: 0 }
+const TYPED = {
+  ...EDIT,
+  fields: { ...EDIT.fields, issuetype: TASK, parent: { id: "7", key: "PRJ-7" }, subtasks: [{ id: "8" }] },
+  editmeta: { fields: { ...EDIT.editmeta.fields, issuetype: { name: "Type", required: true, schema: { type: "issuetype", system: "issuetype" }, operations: [], allowedValues: [TASK, FEATURE] } } }
+}
+const field = (fieldId, name, schema, more = {}) => ({ fieldId, name, required: true, schema, ...more })
+const BUG = C.meta("4", [
+  field("summary", "Summary", { type: "string", system: "summary" }), field("project", "Project", { type: "project" }), field("issuetype", "Type", { type: "issuetype" }),
+  field("customfield_2", "Customer", { type: "array", items: "string", custom: T + "labels" }),
+  field("description", "Description", { type: "string", system: "description" }),
+  field("customfield_8", "Severity", { type: "option" }, { allowedValues: [{ id: "80", value: "High" }] }),
+  field("customfield_9", "Found in", { type: "string" }, { required: false })
+])
+const now = (f, type, more = {}) => ({ name: f.name, assignee: f.assignee, values: { ...plain(f.values), ...more }, type })
+
+test("formOf: the type it has, and those Jira changes it to in an edit", () => {
+  const f = E.formOf(TYPED)
+  assert.equal(f.type, "2")
+  assert.equal(f.kind, "task")
+  assert.deepEqual(plain(f.swaps).map(t => t.id), ["2", "5"])
+  assert.equal(f.subtasks, 1)
+  assert.equal(E.formOf({ ...TYPED, fields: { ...TYPED.fields, issuetype: { id: "3", subtask: true, hierarchyLevel: -1 } } }).kind, "subtask")
+  // An epic stays one.
+  assert.equal(E.formOf({ ...TYPED, fields: { ...TYPED.fields, issuetype: { id: "1", hierarchyLevel: 1 } } }).kind, "")
+  assert.equal(E.formOf(EDIT).kind, "")
+})
+
+test("another type asks what it requires and the issue lacks, and no more", () => {
+  const f = E.formOf(TYPED), asks = E.asks(f, BUG)
+  assert.deepEqual(plain(E.asks(f, null).fields), plain(f.fields))
+  assert.equal(M.find(asks.fields, "customfield_2").required, true)
+  assert.equal(M.find(asks.fields, "customfield_8").required, true)
+  // The description is there already, and Found in can do without.
+  assert.equal(M.find(asks.fields, "description"), null)
+  assert.equal(M.find(asks.fields, "customfield_9"), null)
+  assert.ok(M.find(E.asks(E.formOf({ ...TYPED, fields: { ...TYPED.fields, description: null } }), BUG).fields, "description"))
+  // One that can't be asked here only matters when it's empty.
+  const odd = C.meta("4", [field("customfield_7", "Sprint", { type: "any" }), field("customfield_4", "Long text", { type: "any" })])
+  assert.deepEqual(plain(E.asks(f, odd).blocked), ["Sprint"])
+  assert.deepEqual(plain(E.missing(asks.fields, now(f, "4").values)), ["customfield_8"])
+})
+
+test("a type Jira takes in an edit goes with the other changes", () => {
+  const f = E.formOf(TYPED)
+  assert.deepEqual(plain(E.plan(f, null, now(f, "2", { customfield_1: "11" }))), { fields: { customfield_1: { id: "11" } }, move: null })
+  assert.deepEqual(plain(E.plan(f, C.meta("5", []), now(f, "5", { customfield_1: "11" }))), { fields: { customfield_1: { id: "11" }, issuetype: { id: "5" } }, move: null })
+})
+
+test("any other type is a move in the same project, once the values are in", () => {
+  const f = E.formOf(TYPED)
+  // Everything it requires is on the issue: Jira keeps it.
+  const kept = E.plan(f, C.meta("4", [field("customfield_2", "Customer", { type: "array", items: "string" })]), now(f, "4", { customfield_2: "c" }))
+  assert.deepEqual(plain(kept.fields), { customfield_2: ["c"] })
+  assert.deepEqual(plain(E.moveBody("PRJ", { id: "1", parent: "7" }, kept.move)), {
+    sendBulkNotification: false,
+    targetToSourcesMapping: { "PRJ,4,7": { issueIdsOrKeys: ["1"], inferClassificationDefaults: true, inferFieldDefaults: true, inferStatusDefaults: true, inferSubtaskTypeDefault: true } }
+  })
+  // Severity isn't on a task, so it goes with the move, and then so does all that's required.
+  const more = E.plan(f, BUG, now(f, "4", { customfield_8: "80" }))
+  assert.deepEqual(plain(more.fields), {})
+  const body = plain(E.moveBody("PRJ", { id: "1", parent: "" }, more.move)).targetToSourcesMapping["PRJ,4"]
+  assert.equal(body.inferFieldDefaults, false)
+  assert.deepEqual(body.targetMandatoryFields, [{ fields: {
+    customfield_2: { retain: true, type: "raw", value: ["a", "b"] }, description: { retain: true, type: "adf", value: { type: "doc" } }, customfield_8: { retain: true, type: "raw", value: ["80"] }
+  } }])
+})
+
+test("how a move went", () => {
+  assert.equal(E.moved({ status: "RUNNING" }, "1"), null)
+  assert.deepEqual(plain(E.moved({ status: "COMPLETE", processedAccessibleIssues: [1] }, "1")), { ok: true, detail: "" })
+  assert.deepEqual(plain(E.moved({ status: "COMPLETE", failedAccessibleIssues: { 1: ["Customer is required."] } }, "1")), { ok: false, detail: "Customer is required." })
+  assert.deepEqual(plain(E.moved({ status: "FAILED" }, "1")), { ok: false, detail: "" })
+})
+
+test("the new type shows at once, though the search still has the old one", () => {
+  const bug = { id: "4", name: "Bug", hierarchyLevel: 0 }
+  let d = E.retyped(start(), "jira-11", bug)
+  assert.deepEqual(plain(M.typeOf(M.find(d.tasks, "jira-11"))), { name: "Bug", look: "bug" })
+  const late = E.settle([issue(11, "Pay page", epic(1))], { titles: {}, gone: {}, types: { 11: { type: bug, until: NOW + 1 } } }, NOW)
+  assert.equal(late[0].fields.issuetype.name, "Bug")
+  assert.equal(E.settle([issue(11, "Pay page", epic(1))], { titles: {}, gone: {}, types: { 11: { type: bug, until: NOW } } }, NOW)[0].fields.issuetype.name, undefined)
+})

@@ -4,7 +4,7 @@
 # stderr, exit 28 for a timeout). Replies come from files beside it:
 #   myself, epics, tasks, post, get, statuses, transitions, move, projects,
 #   types, fields-<type>, people, create, made, issue, assign, bulk,
-#   may, form, about, delete, edit
+#   may, form, about, delete, edit, retype, queue, type
 #                                    - "<code> [retry-after]", then the body
 #   <name>.<n>                       - the reply to the n-th such request
 #   <name>.wait                      - seconds before each such reply
@@ -26,7 +26,10 @@ case "$url" in
   */issue/bulkfetch) f=bulk ;;
   */assignee) f=assign ;;
   */mypermissions*) f=may ;;
+  */bulk/issues/move) f=retype ;;
+  */bulk/queue/*) f=queue ;;
   */issue/*\?expand=editmeta) f=form ;;
+  */issue/*\?fields=issuetype,parent) f=type ;;
   */issue/*\?fields=summary,subtasks*) f=about ;;
   */issue/*\?deleteSubtasks=*) f=delete ;;
   */issue/*\?fields=status) f=issue ;;

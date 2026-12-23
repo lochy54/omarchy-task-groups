@@ -207,7 +207,7 @@ function withDrafts(task, draftOf, held) {
 // A task still to be made in Jira, for one site and account (see Create.js):
 // attempts and triedAt tell how it's going, problem and detail why it stopped.
 // One in no group says the project, and keeps its own answers to what Jira
-// asks (fill).
+// asks (fill); so does one whose fields the user filled in (asked).
 function withCreate(task, c) {
   var type = c && typeof c === "object" ? cleanPick(c.type) : null
   if (c && typeof c === "object" && !task.jira && cleanSite(c.site) && cleanAccountId(c.accountId))
@@ -219,6 +219,7 @@ function withCreate(task, c) {
   if (!task.create) return task
   if (type) task.create.type = type
   if (cleanProject(c.project)) task.create.project = c.project
+  if (c.asked === true) task.create.asked = true
   withFill(task.create, c.fill)
   return task
 }
@@ -560,8 +561,8 @@ function makeable(d, t) {
 
 // Marks a task of your own as one to make in Jira, with its subtasks: one in an
 // epic's group, or in no group when given a project. A subtask of a task kept
-// here stays here too.
-function forJira(data, id, type, project) {
+// here stays here too. fill: its fields as the user filled them in, if they did.
+function forJira(data, id, type, project, fill) {
   var account = data.jiraAccount
   function fits(d, t) {
     return !!t && !t.jira && !t.create && (makeable(d, t) || (!t.groupId && !t.parentId && cleanProject(project) !== ""))
@@ -574,6 +575,10 @@ function forJira(data, id, type, project) {
     var pick = cleanPick(type), task = find(d.tasks, id)
     if (pick && task.create) task.create.type = pick
     if (!task.groupId && !task.parentId) task.create.project = project
+    if (fill) {
+      task.create.asked = true
+      withFill(task.create, fill)
+    }
   })
 }
 

@@ -39,6 +39,9 @@
 //               when it turns a task down
 //   jira-types  a project's types are offered, and a bug is made as a bug, with
 //               the fields that bugs have
+//   jira-retype a task becomes a feature in an edit, and a bug by moving it, in
+//               its epic and with the field bugs require; not without
+//               permission, and a move Jira turns down is told
 //   jira-loose  a task under No group is made in the project picked, in no epic,
 //               with the time from before; it stays there, with its subtask and
 //               the others in no epic
@@ -710,6 +713,48 @@ ShellRoot {
           && deletes.length === 1 && deletes[0].indexOf("/issue/1?deleteSubtasks=false") > 0
           && Model.find(a.data_.groups, "jira-1") === null && e.removal === null && !a.jira.busy
         shell.finish(good, [JSON.stringify(s), "puts=" + puts.map(function(p) { return p.replace(/^.*issue/, "") }).join(" | "), "deletes=" + deletes.map(function(p) { return p.replace(/^.*issue/, "") }) + " removal=" + JSON.stringify(e.removal) + " busy=" + a.jira.busy])
+      }
+    }
+  }
+
+  // ---- jira-retype
+  property int retypeStep: 0
+  Timer {
+    interval: 1200
+    repeat: true
+    running: shell.scenario === "jira-retype" && a.ready
+    onTriggered: {
+      shell.retypeStep++
+      var e = a.jira.editor, s = shell.seen
+      function type() { return (Model.typeOf(Model.find(a.data_.tasks, "jira-11")) || { name: "" }).name }
+      function bug() { return e.save({ name: "Header", assignee: "", values: { customfield_3: "acme" }, type: "10004" }, a.jira.creator.metas["PRJ/task/10004"]) }
+      if (shell.retypeStep === 1) {
+        a.applySettings(shell.jiraSettings)
+      } else if (shell.retypeStep === 2) {
+        e.open("jira-11")
+        a.jira.creator.needTaskMeta("PRJ", "task", "10004")
+        a.jira.creator.needTaskMeta("PRJ", "task", "10005")
+      } else if (shell.retypeStep === 4) {
+        e.save({ name: "Header", assignee: "", values: {}, type: "10005" }, a.jira.creator.metas["PRJ/task/10005"])
+      } else if (shell.retypeStep === 5) {
+        s.feature = type() + (e.editing === null)
+        e.open("jira-11")
+      } else if (shell.retypeStep === 6) {
+        bug()
+      } else if (shell.retypeStep === 7) {
+        s.denied = e.editing.problem + shell.fakeRequests("PUT edit").length
+        bug()
+      } else if (shell.retypeStep === 8) {
+        s.refused = e.editing.problem + " " + e.editing.detail + " " + type()
+        bug()
+      } else if (shell.retypeStep === 11) {
+        stop()
+        s.bug = type() + (e.editing === null)
+        var puts = shell.fakeRequests("PUT edit"), moves = shell.fakeRequests("POST retype")
+        var good = s.feature === "Featuretrue" && s.denied === "move1" && s.refused === "notMoved Not now. Feature" && s.bug === "Bugtrue"
+          && puts.length === 3 && puts[0].indexOf('/issue/11 {"fields":{"issuetype":{"id":"10005"}}}') > 0 && puts[1].indexOf('{"fields":{"customfield_3":["acme"]}}') > 0
+          && moves.length === 2 && moves[1].indexOf('"PRJ,10004,1":{"issueIdsOrKeys":["11"]') > 0 && moves[1].indexOf('"inferFieldDefaults":true') > 0 && !a.jira.busy
+        shell.finish(good, [JSON.stringify(s) + " puts=" + puts.length + " moves=" + moves.length + " busy=" + a.jira.busy])
       }
     }
   }
