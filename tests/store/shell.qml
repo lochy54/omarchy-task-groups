@@ -35,6 +35,10 @@
 //               what changed; an epic is deleted without the tasks in it
 //   jira-delete nothing is deleted without permission, or before the user has seen
 //               all that goes with it; one with no answer is deleted once
+//   jira-fields what Jira asks for is read again each time a form opens, and
+//               when it turns a task down
+//   jira-types  a project's types are offered, and a bug is made as a bug, with
+//               the fields that bugs have
 //   alert       a timer running for hours is told once each time they go by, with
 //               a title that can't pass for markup or an option
 //   update      a newer version is found once and offered, unless turned off; it
@@ -45,6 +49,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "Model.js" as Model
+import "Create.js" as Create
 
 ShellRoot {
   id: shell
@@ -404,6 +409,86 @@ ShellRoot {
           && creates[1].indexOf('"parent":{"key":"PRJ-70"}') > 0 && !!Model.find(file.groups, "jira-70") && !!task.jira && task.jira.step === "To Do"
         shell.finish(good, ["offered=" + shell.seen.offered + " group=" + shell.seen.group + " creates=" + creates.length + " assigns=" + assigns.length
           + " task=" + JSON.stringify(task.jira || task.create) + " problem=" + c.problem + c.detail])
+      }
+    }
+  }
+
+  // ---- jira-fields
+  Timer {
+    property int step: 0
+    property var seen: []
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-fields" && a.ready
+    function look() {
+      var c = a.jira.creator
+      seen.push([c.projects.length, (c.people.PRJ || []).map(function(p) { return p.value }).join(), ((c.metas["PRJ/epic"] || {}).fields || []).map(function(f) { return f.name + f.options.length }).join()].join(" "))
+    }
+    function open() {
+      a.jira.creator.loadProjects()
+      a.jira.creator.loadProject("PRJ")
+      a.jira.creator.loadProject("PRJ")       // twice at once asks once
+    }
+    function add(id) { a.apply(Model.forJira(Model.addTask(a.data_, "Call " + id, "jira-1", id, Date.now()), id)) }
+    function problem(id) {
+      var t = Model.find(a.data_.tasks, id)
+      return t.jira ? t.jira.key : t.create.problem
+    }
+    onTriggered: {
+      switch (step++) {
+      case 0: return a.applySettings(shell.jiraSettings)
+      case 1: return open()
+      case 2: look(); return open()
+      case 3: look(); return a.jira.creator.loadPeople("PRJ")
+      case 4: look(); return add("m1")
+      case 5: seen.push(problem("m1")); return add("m2")
+      case 6:
+        seen.push(problem("m2"))
+        return a.apply(Create.retry(a.data_, "m2", { customfield_2: "20" }))
+      case 7: return a.jira.syncNow()
+      case 8:
+        stop()
+        seen.push(problem("m2"))
+        var asked = shell.fakeRequests("GET fields-10000").length, creates = shell.fakeRequests("POST create")
+        var want = ["1 acc-1,acc-9 Supplier2", "2 acc-1,acc-7 Supplier2,Product1", "2 acc-1,acc-7 Supplier2,Product1", "PRJ-81", "fields", "PRJ-82"]
+        shell.finish(JSON.stringify(seen) === JSON.stringify(want) && asked === 2 && creates.length === 3 && creates[2].indexOf('"customfield_2":{"id":"20"}') > 0,
+          [JSON.stringify(seen), "epic fields asked=" + asked + " creates=" + creates.length])
+      }
+    }
+  }
+
+  // ---- jira-types
+  Timer {
+    property int step: 0
+    property var seen: []
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-types" && a.ready
+    onTriggered: {
+      var c = a.jira.creator
+      switch (step++) {
+      case 0: return a.applySettings(shell.jiraSettings)
+      case 1:
+        c.needTypes("PRJ")
+        return c.needTypes("PRJ")             // asks once
+      case 2:
+        var types = c.types["PRJ/task"] || []
+        seen.push(types.map(function(t) { return t.name }).join(), (c.types["PRJ/subtask"] || []).length, shell.fakeRequests("GET types").length)
+        a.apply(Model.forJira(Model.addTask(a.data_, "Plain", "jira-1", "m1", Date.now()), "m1"))
+        a.apply(Model.forJira(Model.addTask(a.data_, "Broken", "jira-1", "m2", Date.now()), "m2", Object.assign({ "for": "PRJ/task" }, types[1])))
+        return
+      case 3:
+        seen.push(Model.find(a.data_.tasks, "m2").create.problem, (c.metas["PRJ/task/10004"] || {}).fields.length)
+        a.apply(Create.retry(a.data_, "m2", { customfield_9: "90" }))
+        return
+      case 4: return
+      case 5:
+        stop()
+        var creates = shell.fakeRequests("POST create")
+        ;["m1", "m2"].forEach(function(id) { var t = Model.find(a.data_.tasks, id); seen.push(t.jira ? t.jira.key + " " + t.jira.typeName : t.create.problem) })
+        shell.finish(JSON.stringify(seen) === JSON.stringify(["Task,Bug", 1, 1, "fields", 1, "PRJ-81 Task", "PRJ-82 Bug"]) && creates.length === 2
+          && creates[0].indexOf('"issuetype":{"id":"10001"}') > 0 && creates[1].indexOf('"issuetype":{"id":"10004"}') > 0 && creates[1].indexOf('"customfield_9":{"id":"90"}') > 0,
+          [JSON.stringify(seen), "creates=" + creates.length])
       }
     }
   }

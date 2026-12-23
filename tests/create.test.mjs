@@ -229,7 +229,7 @@ test("moving tasks that are here already says first what Jira would get", () => 
 
 test("order: what a waiting task is made as, by where it is and what it says now", () => {
   let d = J.sync(added(), [epic(1), epic(2)], [issue(11, "Pay page", epic(1))], me, NOW)
-  assert.deepEqual(plain(C.order(d, "m1", me)), { id: "m1", project: "PRJ", kind: "task", parent: "PRJ-1", summary: "Call the client", assignee: "acc-1", values: {} })
+  assert.deepEqual(plain(C.order(d, "m1", me)), { id: "m1", project: "PRJ", kind: "task", parent: "PRJ-1", summary: "Call the client", assignee: "acc-1", type: "", values: {} })
   d = M.forJira(M.setGroup(M.editTask(d, "m1", "Call"), "m1", "jira-11", NOW), "m1")
   assert.deepEqual([C.order(d, "m1", me).kind, C.order(d, "m1", me).parent, C.order(d, "m1", me).summary], ["subtask", "PRJ-11", "Call"])
   assert.equal(C.order(d, "m1", other), null)

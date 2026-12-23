@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0 (not released yet)
+
+- Every task and subtask from Jira shows its type, such as bug, story or task, with an icon: in the sidebar, in the lists and at the top of its page. Hover over it for the name.
+- Pick the type of a new task or subtask under the field you type it in, or with Ctrl+T. The types are those your Jira project has. You can pick one when moving a task of your own to an epic, too.
+- New group reads the project's fields, their choices, the projects and the people from Jira each time you open it, so what changes there shows up here. Before, that took a restart. The edit form does the same for people.
+- When Jira turns down an epic or a task, its fields are read again: if a new one is required, the panel asks for it.
+- Jira's usual choices are filled in every time you open the form, not only the first.
+
 ## 1.7.0 (2026-12-22)
 
 - The version you have shows at the bottom of the sidebar. When there's a newer one, a button there installs it.

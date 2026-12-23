@@ -38,6 +38,8 @@ Rectangle {
   readonly property var change: fromJira ? view.changeOf(item.id) : null
   // The task's status in Jira, where the tab doesn't already say it.
   readonly property string step: fromJira && (view.page === "all" || view.searching) ? item.jira.step : ""
+  // Its issue type, or the one it's about to have.
+  readonly property var type: note ? null : Model.typeOf(item)
   // Being made in Jira, or why it wasn't.
   readonly property var create: !note && item.create ? item.create : null
   // The task a subtask is in: this row is set in under it when it's right above,
@@ -96,12 +98,25 @@ Rectangle {
       onClicked: root.view.toggleDone(root.item.id)
     }
 
+    TypeMark {
+      id: typeMark
+      visible: look !== "" && !root.editing
+      look: root.type ? root.type.look : ""
+      faded: root.done
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(36)
+      anchors.baseline: title.baseline
+
+      HoverHandler { id: typeHover }
+      Ui.PanelToolTip { visible: typeHover.hovered; text: root.type ? root.type.name : "" }
+    }
+
     // The issue's key, in the group's colour.
     Text {
       id: key
       visible: root.fromJira && !root.editing
-      anchors.left: parent.left
-      anchors.leftMargin: Style.space(36)
+      anchors.left: typeMark.visible ? typeMark.right : parent.left
+      anchors.leftMargin: typeMark.visible ? Style.space(6) : Style.space(36)
       anchors.baseline: title.baseline
       rightPadding: Style.space(8)
       textFormat: Text.PlainText
@@ -125,8 +140,8 @@ Rectangle {
     Text {
       id: title
       visible: !root.editing
-      anchors.left: key.visible ? key.right : parent.left
-      anchors.leftMargin: key.visible ? 0 : (root.note ? Style.space(10) : Style.space(36))
+      anchors.left: key.visible ? key.right : typeMark.visible ? typeMark.right : parent.left
+      anchors.leftMargin: key.visible ? 0 : typeMark.visible ? Style.space(6) : (root.note ? Style.space(10) : Style.space(36))
       anchors.right: heldMark.visible ? heldMark.left : stepText.visible ? stepText.left : (queuedMark.visible ? queuedMark.left : (time.visible ? time.left : parent.right))
       anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
@@ -387,6 +402,9 @@ Rectangle {
     sourceComponent: AskJira {
       sends: root.sends || { name: "", key: "", subtasks: 0 }
       strings: root.strings
+      types: root.view.asked ? root.view.typesOf(root.view.asked) : []
+      type: root.view.asked ? root.view.pickedType(root.view.asked) : null
+      onTypePicked: function(id) { root.view.pickType(root.view.asked, id) }
       onAgreed: root.view.moveAsked(true)
       onKeptHere: root.view.moveAsked(false)
       onCancelled: root.view.dontMove()

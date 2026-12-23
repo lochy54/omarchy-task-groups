@@ -310,6 +310,7 @@ function sync(data, epics, tasks, account, nowMs, options) {
       if (x.draftOf && x.draftOf.issueKey === task.jira.key) x.draftOf.issueKey = t.key
     })
     task.jira.key = t.key
+    if (t.fields.issuetype) Model.withType(task.jira, t.fields.issuetype.name, Create.lookOf(t.fields.issuetype))
     if (!f.holder) Model.regainDraft(d, task)
     setStep(d, task, { name: stepName(t.fields), status: statusOf(t.fields) }, nowMs)
   })

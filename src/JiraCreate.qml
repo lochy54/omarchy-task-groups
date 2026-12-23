@@ -15,7 +15,11 @@ Item {
 
   property var projects: []          // { value, label }, for menus
   property var people: ({})          // the same, by project
-  property var metas: ({})           // Create.meta() by "<project>/epic", "/task" or "/subtask"
+  property var metas: ({})           // Create.meta() by "<project>/epic", "/task" or "/subtask", then "/<type>" when one was picked
+  property var types: ({})           // Create.types() by "<project>/task" or "/subtask"
+  property var typesAt: ({})         // when each project's were read
+  property var metasAt: ({})         // when each was read
+  property var reading: ({})         // what the form has asked for and waits for
   property int waiting: 0            // reads for the form still to come
   property bool creating: false
   property string problem: ""        // a key under create.error
@@ -33,6 +37,10 @@ Item {
     projects = []
     people = {}
     metas = {}
+    metasAt = {}
+    types = {}
+    typesAt = {}
+    reading = {}
     waiting = 0
     creating = false
     problem = ""
@@ -41,7 +49,9 @@ Item {
     epicTriedAt = 0
   }
 
+  // The same again changes nothing: the form being filled in stays as it is.
   function remember(name, key, value) {
+    if (Model.same(root[name][key], value)) return
     var all = Object.assign({}, root[name])
     all[key] = value
     root[name] = all
@@ -58,14 +68,18 @@ Item {
     if (reply.status !== 403 && ["auth", "rate", "server", "network"].indexOf(reply.problem) >= 0) jira.note(reply)
   }
 
-  // ---- what the form offers
+  // ---- what the form offers. Jira is asked each time a form opens, as fields,
+  // choices and people change there; what it said last time shows meanwhile.
 
-  function load(job) {
+  function load(what, job) {
+    if (reading[what]) return
+    reading[what] = true
     waiting++
     var round = jira.round
     function done(reply) {
       if (round !== jira.round) return
       waiting--
+      delete reading[what]
       if (!reply) return
       problem = trouble(reply)
       detail = Create.reason(reply.json)
@@ -82,15 +96,15 @@ Item {
   function loadProjects() {
     problem = ""
     detail = ""
-    if (projects.length > 0) return
-    load(function(done) {
+    load("projects", function(done) {
       function page(at, found) {
         jira.read("GET", "/rest/api/3/project/search?action=create&orderBy=name&maxResults=100&startAt=" + at, "", function(reply) {
           if (!reply.ok) return done(reply)
           var values = Array.isArray(reply.json.values) ? reply.json.values : []
           found = found.concat(values)
           if (reply.json.isLast === false && values.length > 0 && found.length < 500) return page(at + values.length, found)
-          projects = Create.projects(found)
+          var now = Create.projects(found)
+          if (!Model.same(now, projects)) projects = now
           done(projects.length > 0 ? null : { problem: "projects" })
         })
       }
@@ -101,15 +115,22 @@ Item {
   function loadProject(project) {
     problem = ""
     detail = ""
-    if (!metas[project + "/epic"]) load(function(done) { askMeta(project, "epic", function(meta, reply) { done(meta ? null : reply) }) })
+    loadMeta(project, "epic", "")
     loadPeople(project)
   }
 
+  function metaKey(project, kind, type) { return project + "/" + kind + (type ? "/" + type : "") }
+
+  function loadMeta(project, kind, type) {
+    load(metaKey(project, kind, type), function(done) { readMeta(project, kind, type, function(meta, reply) { done(meta ? null : reply) }) })
+  }
+
   function loadPeople(project) {
-    if (!people[project]) load(function(done) {
+    load(project + " people", function(done) {
       // Without the list, an epic can still be the user's own.
       function page(at, found) {
         jira.read("GET", "/rest/api/3/user/assignable/search?project=" + project + "&maxResults=200&startAt=" + at, "", function(reply) {
+          if (!reply.ok && people[project]) return done(null)
           var users = reply.ok && Array.isArray(reply.json) ? reply.json : []
           found = found.concat(users)
           if (users.length > 0 && at < 800) return page(at + 200, found)
@@ -121,23 +142,57 @@ Item {
     })
   }
 
-  // For a task Jira wants more about, asked again after a restart.
-  function needTaskMeta(project, kind) {
-    if (!metas[project + "/" + kind]) load(function(done) { askMeta(project, kind, function(meta, reply) { done(meta ? null : reply) }) })
+  // For a task Jira wants more about. Its row is drawn again and again, so not
+  // each time.
+  function needTaskMeta(project, kind, type) {
+    var key = metaKey(project, kind, type)
+    if (!metas[key] || Date.now() - metasAt[key] > 60000) loadMeta(project, kind, type)
+    if (!people[project]) loadPeople(project)
   }
 
-  // kind: "epic", "task" or "subtask". Calls done(meta) or done(null, reply).
-  function askMeta(project, kind, done) {
-    var key = project + "/" + kind
-    if (metas[key]) return done(metas[key], null)
+  // The types of a project, for the choice of one. They seldom change.
+  function needTypes(project) {
+    if (typesAt[project] && Date.now() - typesAt[project] < 5 * 60000) return
+    load(project + " types", function(done) {
+      jira.read("GET", "/rest/api/3/issue/createmeta/" + project + "/issuetypes?maxResults=100", "", function(reply) {
+        if (reply.ok) keepTypes(project, reply.json)
+        done(reply.ok ? null : reply)
+      })
+    })
+  }
+
+  function keepTypes(project, json) {
+    var list = json.issueTypes || json.values
+    typesAt[project] = Date.now()
+    remember("types", project + "/task", Create.types(list, "task"))
+    remember("types", project + "/subtask", Create.types(list, "subtask"))
+    return list
+  }
+
+  // What was read last, or else what Jira says now.
+  function askMeta(project, kind, type, done) {
+    var known = metas[metaKey(project, kind, type)]
+    if (known) done(known, null)
+    else readMeta(project, kind, type, done)
+  }
+
+  // kind: "epic", "task" or "subtask". wanted: the id of a type of that kind,
+  // or "" for the usual one. Calls done(meta) or done(null, reply).
+  function readMeta(project, kind, wanted, done) {
+    var key = metaKey(project, kind, wanted)
     var path = "/rest/api/3/issue/createmeta/" + project + "/issuetypes"
     jira.read("GET", path + "?maxResults=100", "", function(reply) {
       if (!reply.ok) return done(null, reply)
-      var type = Create.issueType(reply.json.issueTypes || reply.json.values, kind)
+      var list = keepTypes(project, reply.json)
+      var made = wanted ? Model.find(Create.types(list, kind), wanted) : null
+      var type = !wanted ? Create.issueType(list, kind) : made ? wanted : ""
       if (type === "") return done(null, { problem: "type" })
       jira.read("GET", path + "/" + type + "?maxResults=200", "", function(reply) {
         if (!reply.ok) return done(null, reply)
-        remember("metas", key, Create.meta(type, reply.json.fields || reply.json.values))
+        metasAt[key] = Date.now()
+        var meta = Create.meta(type, reply.json.fields || reply.json.values)
+        meta.made = made || Model.find(Create.types(list, kind), type)
+        remember("metas", key, meta)
         done(metas[key], null)
       })
     })
@@ -158,7 +213,7 @@ Item {
       if (!what) return done(null, { problem: "gone" })
       jira.request("POST", "/rest/api/3/issue", JSON.stringify(Create.issueBody(meta, what)), function(reply) {
         if (!reply.ok) return done(null, reply)
-        var issue = { id: String(reply.json.id), key: String(reply.json.key) }
+        var issue = { id: String(reply.json.id), key: String(reply.json.key), type: meta.made }
         if (!Model.JIRA_ID.test(issue.id) || !Model.JIRA_KEY.test(issue.key)) return done(null, { problem: "reply" })
         if (meta.assignee || !what.assignee) return done(issue, null)
         // The create screen doesn't ask who it's for, so say it after.
@@ -171,7 +226,7 @@ Item {
     jira.read("POST", "/rest/api/3/search/jql", JSON.stringify(body), function(reply) {
       if (!reply.ok) return done(null, reply)
       var found = Create.findMade(reply.json.issues, what.id)
-      if (found) done({ id: String(found.id), key: found.key }, null)
+      if (found) done({ id: String(found.id), key: found.key, type: meta.made }, null)
       else post()
     })
   }
@@ -202,10 +257,12 @@ Item {
       problem = unsure ? "unsure" : trouble(reply)
       detail = Create.reason(reply.json)
       backOff(reply)
+      // The form may have changed in Jira while it was being filled in.
+      if (problem === "rejected") loadMeta(form.project, "epic", "")
     }
     jira.ask(function(next) {
       if (!wanted()) return next()
-      askMeta(form.project, "epic", function(meta, reply) {
+      askMeta(form.project, "epic", "", function(meta, reply) {
         if (!meta) {
           fail(reply)
           return next()
@@ -256,7 +313,7 @@ Item {
       // another place it's another request, which starts over.
       function order() {
         var now = Create.order(store.data_, task.id, jira.account)
-        return now && now.parent === first.parent && now.kind === first.kind ? now : null
+        return now && now.parent === first.parent && now.kind === first.kind && now.type === first.type ? now : null
       }
       function refuse(why, detail) {
         if (store.apply(Create.refused(store.data_, task.id, why, detail))) return next(count + 1)
@@ -269,24 +326,51 @@ Item {
         if (why === "rejected" || why === "type") return refuse(why, Create.reason(reply.json))
         stop(reply)
       }
-      askMeta(first.project, first.kind, function(meta, reply) {
+      // Why it can't be made as it is: [problem, detail], or null.
+      function lacks(meta, now) {
+        if (meta.blocked.length > 0) return ["rejected", meta.blocked.join(", ")]
+        return Create.wrong(meta.fields, now.values).some(function(id) { return Model.find(meta.fields, id).required }) ? ["fields", ""] : null
+      }
+      // What was read earlier may not be what Jira wants now, so before the
+      // task is turned down, it's read again. Calls then(why).
+      var known = !!metas[metaKey(first.project, first.kind, first.type)]
+      function recheck(why, then) {
+        if (!known) return then(why)
+        known = false
+        readMeta(first.project, first.kind, first.type, function(meta, reply) {
+          var now = order()
+          if (!meta) failed(reply)
+          else if (!now) next(count + 1)
+          else then(lacks(meta, now), meta)
+        })
+      }
+      askMeta(first.project, first.kind, first.type, function(meta, reply) {
         if (!meta) return failed(reply)
         var now = order()
         if (!now) return next(count + 1)
-        var missing = Create.wrong(meta.fields, now.values).filter(function(id) { return Model.find(meta.fields, id).required })
-        if (meta.blocked.length > 0) return refuse("rejected", meta.blocked.join(", "))
-        if (missing.length > 0) return refuse("fields", "")
+        var why = lacks(meta, now)
+        if (why) recheck(why, function(why, fresh) {
+          if (why) refuse(why[0], why[1])
+          else send(fresh)
+        })
+        else send(meta)
+      })
+      function send(meta) {
         var look = Model.find(store.data_.tasks, task.id).create.attempts > 0
         if (!store.apply(Create.claimed(store.data_, task.id, Date.now()))) {
           jira.hold()
           return done()
         }
         make(meta, order, look, function(issue, reply) {
+          if (!issue && trouble(reply) === "rejected" && order()) return recheck(null, function(why) {
+            if (why) refuse(why[0], why[1])
+            else failed(reply)
+          })
           if (!issue) return failed(reply)
           store.apply(Create.made(store.data_, task.id, issue, jira.account || { site: jira.run.site, accountId: task.create.accountId }, Date.now()))
           settle(task.id, issue, function() { next(count + 1) })
         })
-      })
+      }
     }
     next(0)
   }

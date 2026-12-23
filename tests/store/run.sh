@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete alert update}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete jira-fields jira-types alert update}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
@@ -66,6 +66,26 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
         echo 404 > "$fake/about.5"
         echo TIMEOUT > "$fake/delete.1"
       fi
+    fi
+    # A project with bugs, which have a field of their own.
+    if [ "$scenario" = jira-types ]; then
+      printf '%s\n' 200 '{"issueTypes":[{"id":"10004","name":"Bug","hierarchyLevel":0},{"id":"10001","name":"Task","untranslatedName":"Task","hierarchyLevel":0},{"id":"10003","name":"Sub-task","subtask":true,"hierarchyLevel":-1}]}' > "$fake/types"
+      printf '%s\n' 200 '{"fields":[{"fieldId":"customfield_9","name":"Severity","required":true,"schema":{"type":"option"},"allowedValues":[{"id":"90","value":"High"}]}]}' > "$fake/fields-10004"
+      printf '%s\n' 201 '{"id":"81","key":"PRJ-81"}' > "$fake/create.1"
+      printf '%s\n' 201 '{"id":"82","key":"PRJ-82"}' > "$fake/create.2"
+    fi
+    # Jira's fields, people and projects change after they were first read, and
+    # the second task lacks a field that's required by then.
+    if [ "$scenario" = jira-fields ]; then
+      field() { printf '{"fieldId":"customfield_%s","name":"%s","required":%s,"schema":{"type":"option"},"allowedValues":[%s]}' "$@"; }
+      printf '200\n{"fields":[%s,%s]}\n' "$(field 1 Supplier true '{"id":"10","value":"Rossi"},{"id":"12","value":"Verdi"}')" "$(field 2 Product false '{"id":"20","value":"Web"}')" > "$fake/fields-10000.2"
+      printf '200\n{"fields":[%s]}\n' "$(field 2 Product true '{"id":"20","value":"Web"}')" > "$fake/fields-10001.2"
+      printf '%s\n' 200 '[{"accountId":"acc-7","displayName":"Nina","active":true}]' > "$fake/people.2"
+      echo 500 > "$fake/people.3"
+      printf '%s\n' 200 '{"values":[{"key":"PRJ","name":"Project"},{"key":"NEW","name":"New one"}],"isLast":true}' > "$fake/projects.2"
+      printf '%s\n' 201 '{"id":"81","key":"PRJ-81"}' > "$fake/create.1"
+      printf '%s\n' 400 '{"errors":{"customfield_2":"Product is required."}}' > "$fake/create.2"
+      printf '%s\n' 201 '{"id":"82","key":"PRJ-82"}' > "$fake/create.3"
     fi
     # A subtask of the user's, in somebody else's task and epic.
     if [ "$scenario" = jira-tree ]; then

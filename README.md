@@ -65,6 +65,7 @@ Jira is off until you connect it. Open **Settings** at the bottom of the sidebar
 | Down, Up (or J, K) | Move between the input and the tasks |
 | Left, Right, or Ctrl+1 to 9 | Change tab (arrows from the task list) |
 | Ctrl+F, or / from the task list | Search |
+| Ctrl+T | Next type for a new task in Jira |
 | Space | Mark done |
 | Enter | Start or pause the timer |
 | M | Move to a group, or change a Jira status |

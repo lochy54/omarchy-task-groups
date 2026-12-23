@@ -18,6 +18,7 @@ Page {
       ["↑ ↓  J K", "keys.move"],
       ["← →  Ctrl+1…9", "keys.tabs"],
       ["Ctrl+F  /", "keys.search"],
+      ["Ctrl+T", "keys.type"],
       ["Space", "keys.done"],
       ["Enter", "keys.timer"],
       ["M", "keys.group"],

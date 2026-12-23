@@ -40,7 +40,7 @@ omarchy bar set lochy.task-groups jira On
 ## What shows up
 
 - **An epic becomes a group** when it's assigned to you, or when it holds a task or subtask assigned to you. The button beside its name opens it in Jira.
-- **Your tasks appear in their epic's group**, with their key; click it to open the task in Jira. Tasks assigned to other people don't appear, and neither do those outside an epic.
+- **Your tasks appear in their epic's group**, with an icon for their type (bug, story, task…) and their key; click the key to open the task in Jira. Tasks assigned to other people don't appear, and neither do those outside an epic.
 - **Your subtasks appear under their task.** When you have a subtask of somebody else's task, that task is in the sidebar only, so you can open it and find yours; its epic gets a group too.
 - **The group's tabs are the statuses your tasks have in Jira**, whatever your team calls them.
 - **An epic's group goes away** when the epic is done, or when it's no longer yours and holds none of your tasks. An epic you created here stays until it's done, whoever has it. Tasks not in Jira stay, under No group. Nothing is removed when Jira's answer is incomplete.
@@ -55,9 +55,9 @@ Task Groups checks Jira every 30 seconds and each time you open the panel.
 With Jira on, **New group** has a box, **Create an epic in Jira**:
 
 - **Unticked**, it makes a group of your own. Nothing in it ever goes to Jira.
-- **Ticked**, it asks for the project, who to assign the epic to, and the fields your Jira has for an epic, such as supplier or product, with Jira's own choices. Required fields come first, marked *.
+- **Ticked**, it asks for the project, who to assign the epic to, and the fields your Jira has for an epic, such as supplier or product, with Jira's own choices. They're read from Jira each time you open the form, so a field or a choice added there shows up here. Required fields come first, marked *.
 
-**A task you type in an epic's group is created in Jira too**, in that epic and assigned to you. A subtask you type in a task from Jira is created there as a subtask. The field you type in says so.
+**A task you type in an epic's group is created in Jira too**, in that epic and assigned to you. A subtask you type in a task from Jira is created there as a subtask. The field you type in says so, and under it are the types the project has, such as task, bug or story: pick one, or press Ctrl+T for the next. It starts on the plain task each time you open the panel. If a type has required fields of its own, the panel asks for them.
 
 **A task of your own that you move there asks first**, with its subtasks:
 
@@ -137,7 +137,7 @@ The line at the bottom of the sidebar says how Jira is doing; click it for Setti
 - every 30 seconds and when you open the panel, your epics and tasks: `POST /rest/api/3/search/jql` (a search, which changes nothing), and the tasks your subtasks are in when they're somebody else's: `POST /rest/api/3/issue/bulkfetch` (which only reads);
 - once an hour, the statuses of your tasks' projects: `GET /rest/api/3/project/<key>/statuses`;
 - when you change a status, what Jira allows and then the change: `GET` and `POST /rest/api/3/issue/<key>/transitions`;
-- when you open the form for a new epic or add a task to one, what can be created: `GET /rest/api/3/project/search`, `GET /rest/api/3/issue/createmeta/<project>/issuetypes` and `/<type>`, and `GET /rest/api/3/user/assignable/search`. The people it lists are never saved;
+- when you open an epic's page, a task's page or the form for a new epic, or add a task, what can be created: `GET /rest/api/3/project/search`, `GET /rest/api/3/issue/createmeta/<project>/issuetypes` and `/<type>`, and `GET /rest/api/3/user/assignable/search`. The people it lists are never saved;
 - when you create an epic or a task: `POST /rest/api/3/issue`, then `GET` of its status, and `PUT /rest/api/3/issue/<key>/assignee` if the project's form has no assignee. Each one carries an issue property, `task-groups`, holding a random id;
 - when you edit an epic, task or subtask: `PUT /rest/api/3/issue/<id>`, after `GET /rest/api/3/issue/<id>?expand=editmeta` for the form;
 - when you ask to delete one, what would go and whether you may: `GET /rest/api/3/issue/<id>` and `GET /rest/api/3/mypermissions`, and both again after you confirm, then `DELETE /rest/api/3/issue/<id>`;

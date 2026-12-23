@@ -19,6 +19,7 @@ var MAX_STEPS = 30     // Jira statuses kept for an epic's group
 var MAX_COMMENT = 250
 var MAX_BAR = 24        // characters of a title in the bar
 var MAX_DETAIL = 300   // of what Jira says about a task it refused
+var LOOKS = ["bug", "story", "feature", "improvement", "task", "subtask", "other"]   // kinds of issue types: see Create.lookOf()
 var FILL_KEY = /^[A-Za-z][A-Za-z0-9_]{0,60}$/
 var FILL_VALUE = /^[A-Za-z0-9_:.-]{1,128}$/
 var MAX_HELD = 10      // drafts for other issues kept on a task
@@ -202,13 +203,38 @@ function withDrafts(task, draftOf, held) {
 // A task still to be made in Jira, for one site and account (see Create.js):
 // attempts and triedAt tell how it's going, problem and detail why it stopped.
 function withCreate(task, c) {
+  var type = c && typeof c === "object" ? cleanPick(c.type) : null
   if (c && typeof c === "object" && !task.jira && cleanSite(c.site) && cleanAccountId(c.accountId))
     task.create = {
       site: c.site, accountId: c.accountId, attempts: Math.min(1000, Math.max(0, Math.floor(Number(c.attempts)) || 0)),
       triedAt: cleanTime(c.triedAt), problem: ["rejected", "fields", "type"].indexOf(c.problem) >= 0 ? c.problem : "", detail: cleanLine(c.detail, MAX_DETAIL)
     }
   else delete task.create
+  if (type && task.create) task.create.type = type
   return task
+}
+
+// The issue type picked for a new task: Jira's id, its name and look, and the
+// project and kind it's for, like "PRJ/task".
+function cleanPick(t) {
+  if (!t || typeof t !== "object" || !JIRA_ID.test(t.id) || !cleanLine(t.name, 60) || !/^[A-Z][A-Z0-9_]*\/(task|subtask)$/.test(t["for"])) return null
+  return { id: t.id, name: cleanLine(t.name, 60), look: LOOKS.indexOf(t.look) >= 0 ? t.look : "other", "for": t["for"] }
+}
+
+// An issue's type on its link: its name in Jira, and its look.
+function withType(jira, name, look) {
+  name = cleanLine(name, 60)
+  if (!name) return jira
+  jira.typeName = name
+  jira.look = LOOKS.indexOf(look) >= 0 ? look : "other"
+  return jira
+}
+
+// A task's issue type, or the one it's about to be made as: { name, look }, or
+// null when there's none or Jira hasn't said.
+function typeOf(task) {
+  if (task.jira) return task.jira.typeName ? { name: task.jira.typeName, look: task.jira.look } : null
+  return task.create && task.create.type ? { name: task.create.type.name, look: task.create.type.look } : null
 }
 
 // What was filled in for an epic, kept for the tasks made in it: a text, or a
@@ -259,7 +285,7 @@ function cleanTaskJira(j) {
   if (!j || typeof j !== "object" || !JIRA_KEY.test(j.key) || !JIRA_ID.test(j.id)) return null
   var out = { key: j.key, id: j.id, step: cleanLine(j.step, 60) }
   if (j.holder === true) out.holder = true
-  return withSince(out, j.since)
+  return withSince(withType(out, j.typeName, j.look), j.since)
 }
 
 // When something was made here, until a sync first finds it.
@@ -511,7 +537,7 @@ function setGroup(data, id, place, nowMs) {
 
 // Marks a task of your own in an epic's group as one to make in Jira, with its
 // subtasks. A subtask of a task kept here stays here too.
-function forJira(data, id) {
+function forJira(data, id, type) {
   var account = data.jiraAccount
   function fits(d, t) {
     var group = t && t.groupId ? find(d.groups, t.groupId) : null
@@ -523,6 +549,8 @@ function forJira(data, id) {
     [find(d.tasks, id)].concat(childrenOf(d, id)).forEach(function(t) {
       if (fits(d, t)) t.create = { site: account.site, accountId: account.accountId, attempts: 0, triedAt: null, problem: "", detail: "" }
     })
+    var pick = cleanPick(type), task = find(d.tasks, id)
+    if (pick && task.create) task.create.type = pick
   })
 }
 
@@ -834,7 +862,8 @@ function tree(data, open) {
     tasks.forEach(function(t, i) {
       if (i >= MAX_BRANCH && t.id !== open) return
       var under = kids[t.id] || [], left = under.filter(unfinished)
-      out.push({ id: t.id, name: cleanLine(t.title, 100), group: groupId, depth: depth, jira: !!t.jira, holds: left.length > 0, folded: t.folded === true,
+      var type = typeOf(t) || { name: "", look: "" }
+      out.push({ id: t.id, name: cleanLine(t.title, 100), type: type.name, look: type.look, group: groupId, depth: depth, jira: !!t.jira, holds: left.length > 0, folded: t.folded === true,
         branch: under.length > 0, open: left.length, more: 0, goes: "" })
       if (!t.folded) add(left, depth + 1, groupId, t.id)
     })

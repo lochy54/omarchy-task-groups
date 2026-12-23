@@ -79,6 +79,13 @@ function placeOf(data, task) {
   return { kind: parent ? "subtask" : "task", parent: into && into.jira ? into.jira.key : "" }
 }
 
+// The id of the type picked for a task, or "" for the usual one: also when it
+// has moved to another project, or in or out of a task, since.
+function pickOf(task, project, kind) {
+  var type = task.create && task.create.type
+  return type && type["for"] === project + "/" + kind ? type.id : ""
+}
+
 // What a waiting task is to be made as, as things are now; null once it isn't
 // waiting for this account any more.
 function order(data, id, account) {
@@ -86,8 +93,9 @@ function order(data, id, account) {
   if (!account || !c || c.problem !== "" || c.site !== account.site || c.accountId !== account.accountId) return null
   var place = placeOf(data, t), group = Model.find(data.groups, t.groupId)
   if (!place.parent) return null
+  var project = place.parent.split("-")[0]
   return {
-    id: id, project: place.parent.split("-")[0], kind: place.kind, parent: place.parent, summary: t.title,
+    id: id, project: project, kind: place.kind, type: pickOf(t, project, place.kind), parent: place.parent, summary: t.title,
     assignee: account.accountId, values: group && group.jira && group.jira.fill || {}
   }
 }
@@ -100,7 +108,9 @@ function link(d, task, issue, nowMs) {
     return from && t.draftOf && Model.sameOrigin(t.draftOf, from)
   })
   delete task.create
-  task.jira = { key: issue.key, id: String(issue.id), step: "", since: new Date(nowMs).toISOString() }
+  task.jira = { key: issue.key, id: String(issue.id), step: "" }
+  if (issue.type) Model.withType(task.jira, issue.type.name, issue.type.look)
+  Model.withSince(task.jira, new Date(nowMs).toISOString())
   drafts.forEach(function(t) { t.draftOf = Model.originOf(d, t) })
   ;(d.pendingWorklogs || []).forEach(function(w) {
     if (w.taskId !== task.id) return
@@ -138,12 +148,44 @@ function addEpic(data, issue, name, values, account, mine, nowMs) {
 
 // ---- what Jira's create screen asks for
 
-// The type an "epic", a "task" or a "subtask" is made as, or "".
-function issueType(types, kind) {
+// What kind of work a type is for, to draw it: one of Model.LOOKS. Names are
+// the site's own, so the icons Jira comes with help where a name doesn't.
+var NAMES = [
+  ["bug", /\bbug|\berror|\bdifett|\bdefect|\bfehler|\bbogue/],
+  ["improvement", /\bimprove|\bmiglior|\benhance|\bverbesser|\bamélior|\bmejora/],
+  ["feature", /\bfeature|\bfunzionalit|\bfunktion|\bfonctionnalit|\bfuncionalidad/],
+  ["story", /\bstory|\bstori[ae]|\bhistori|\brécit/]
+]
+var AVATARS = { 10303: "bug", 10310: "improvement", 10311: "feature", 10315: "story", 10316: "subtask", 10318: "task" }
+
+function lookOf(type) {
+  if (!type || typeof type !== "object") return "other"
+  var name = Model.cleanLine((type.untranslatedName || "") + " " + (type.name || ""), 200).toLowerCase()
+  var named = NAMES.filter(function(n) { return n[1].test(name) })[0]
+  if (named) return named[0]
+  if (type.subtask === true || type.hierarchyLevel === -1) return "subtask"
+  return /\btask\b|\battività|\baufgabe|\btâche|\btarea/.test(name) ? "task" : AVATARS[type.avatarId] || "other"
+}
+
+function fitting(types, kind) {
   var level = { epic: 1, task: 0, subtask: -1 }[kind]
-  var fit = (Array.isArray(types) ? types : []).filter(function(t) {
+  return (Array.isArray(types) ? types : []).filter(function(t) {
     return t && Model.JIRA_ID.test(t.id) && !!t.subtask === (kind === "subtask") && t.hierarchyLevel === level
   })
+}
+
+// The types a "task" or a "subtask" can be made as: { id, name, look }, the
+// usual one first.
+function types(list, kind) {
+  var usual = issueType(list, kind)
+  var out = fitting(list, kind).map(function(t) { return { id: String(t.id), name: Model.cleanLine(t.name, 60), look: lookOf(t) } })
+    .filter(function(t) { return t.name })
+  return out.filter(function(t) { return t.id === usual }).concat(out.filter(function(t) { return t.id !== usual })).slice(0, 30)
+}
+
+// The type an "epic", a "task" or a "subtask" is made as, or "".
+function issueType(types, kind) {
+  var fit = fitting(types, kind)
   var plain = fit.filter(function(t) { return t.untranslatedName === "Task" || /^(task|attività)$/i.test(t.name) })
   var best = (kind === "task" ? plain : []).concat(fit)[0]
   return best ? String(best.id) : ""

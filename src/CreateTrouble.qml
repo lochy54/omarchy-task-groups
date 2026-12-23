@@ -19,12 +19,13 @@ Column {
 
   readonly property bool asks: task.create.problem === "fields"
   readonly property string project: place.parent ? Jira.project(place.parent) : ""
-  readonly property var meta: creator ? creator.metas[project + "/" + place.kind] || null : null
+  readonly property string type: Create.pickOf(task, project, place.kind)
+  readonly property var meta: creator ? creator.metas[creator.metaKey(project, place.kind, type)] || null : null
   readonly property var fields: asks && meta ? meta.fields.filter(function(f) { return f.required }) : []
   property var values: Object.assign({}, group && group.jira ? group.jira.fill : null)
   property var wrong: []
 
-  Component.onCompleted: if (asks && creator && project) creator.needTaskMeta(project, place.kind)
+  Component.onCompleted: if (asks && creator && project) creator.needTaskMeta(project, place.kind, type)
 
   function retry() {
     wrong = Create.wrong(fields, values)

@@ -12,6 +12,8 @@ Rectangle {
   property int amount: -1
   property color swatch: "transparent"
   property string badge: ""          // set for a Jira epic: the row shows Jira's glyph
+  property string look: ""           // a Jira task's type: see TypeMark
+  property string typeName: ""
   property bool selected: false
   property bool dropTarget: false
   // The tree: each depth sits one step in, and a row that holds others has an
@@ -74,10 +76,19 @@ Rectangle {
     color: root.swatch
   }
 
+  TypeMark {
+    id: typeMark
+    look: root.depth > 0 ? root.look : ""
+    anchors.left: parent.left
+    anchors.leftMargin: Style.space(10) + root.gutter + root.depth * root.step
+    anchors.verticalCenter: parent.verticalCenter
+    font.pixelSize: Style.font.bodySmall
+  }
+
   Text {
     id: name
-    anchors.left: glyph.visible ? glyph.right : (mark.visible ? mark.right : parent.left)
-    anchors.leftMargin: glyph.visible ? Style.space(4) : Style.space(10) + (mark.visible ? 0 : root.gutter + root.depth * root.step)
+    anchors.left: typeMark.visible ? typeMark.right : glyph.visible ? glyph.right : (mark.visible ? mark.right : parent.left)
+    anchors.leftMargin: typeMark.visible ? Style.space(6) : glyph.visible ? Style.space(4) : Style.space(10) + (mark.visible ? 0 : root.gutter + root.depth * root.step)
     anchors.right: amountText.left
     anchors.rightMargin: Style.space(6)
     anchors.verticalCenter: parent.verticalCenter
@@ -108,7 +119,7 @@ Rectangle {
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     onClicked: root.chosen()
-    Ui.PanelToolTip { visible: mouse.containsMouse && name.truncated; text: root.label }
+    Ui.PanelToolTip { visible: mouse.containsMouse && (name.truncated || root.typeName !== ""); text: (root.typeName ? root.typeName + ": " : "") + root.label }
   }
 
   Text {

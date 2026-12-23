@@ -48,6 +48,7 @@ Page {
     assignee = account ? account.accountId : ""
     creator.loadProjects()
     if (project) creator.loadProject(project)
+    fillUsual()
   }
 
   function setProject(key) {
@@ -59,7 +60,8 @@ Page {
   }
 
   // Jira's usual choices, until the user makes others.
-  onMetaChanged: {
+  onMetaChanged: fillUsual()
+  function fillUsual() {
     if (!meta) return
     var next = Object.assign({}, values)
     meta.fields.forEach(function(f) { if (f.initial && next[f.id] === undefined) next[f.id] = f.initial })

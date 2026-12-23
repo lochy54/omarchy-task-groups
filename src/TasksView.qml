@@ -110,6 +110,43 @@ Item {
   readonly property var jira: store && store.jira ? store.jira : null
   readonly property string jiraState: jira ? jira.state : "off"
   readonly property var updates: store && store.updates ? store.updates : null
+  // What a task typed here is made as in Jira, or null when it stays here: the
+  // project and "task" or "subtask".
+  readonly property var makes: {
+    if (!jira || jiraState === "off" || jiraState === "setup" || searching) return null
+    if (branch) return branch.jira || branch.create ? { project: Jira.project(branch.jira ? branch.jira.key : home.jira.key), kind: "subtask" } : null
+    return group && group.jira ? { project: Jira.project(group.jira.key), kind: "task" } : null
+  }
+  // The same for a move being asked about.
+  readonly property var asked: {
+    var sends = asking && jira ? Model.sendsToJira(tasksData, asking.id, asking.place) : null
+    return sends ? { project: Jira.project(sends.key), kind: Model.find(tasksData.groups, asking.place) ? "task" : "subtask" } : null
+  }
+  readonly property string wantTypes: !shown ? "" : asked ? asked.project : makes ? makes.project : ""
+  onWantTypesChanged: if (wantTypes) jira.creator.needTypes(wantTypes)
+  property var picks: ({})           // the types picked since the panel opened, by project and kind
+
+  function typesOf(where) { return where && jira ? jira.creator.types[where.project + "/" + where.kind] || [] : [] }
+  // The type picked there, or the usual one: null before Jira has said.
+  function pickedType(where) {
+    var all = typesOf(where)
+    return all.length > 0 ? Model.find(all, picks[where.project + "/" + where.kind]) || all[0] : null
+  }
+  function pickType(where, id) {
+    var next = Object.assign({}, picks)
+    next[where.project + "/" + where.kind] = id
+    picks = next
+  }
+  function nextType() {
+    var all = typesOf(makes)
+    if (all.length > 1) pickType(makes, all[(all.indexOf(pickedType(makes)) + 1) % all.length].id)
+  }
+  // As Model.forJira() takes it.
+  function orderType(where) {
+    var type = pickedType(where)
+    return type ? Object.assign({ "for": where.project + "/" + where.kind }, type) : null
+  }
+
   readonly property var queuedKeys: {
     var keys = {}
     ;(tasksData.pendingWorklogs || []).forEach(function(w) { if (w.problem === "") keys[w.issueKey] = true })
@@ -154,6 +191,7 @@ Item {
 
   function begin() {
     now = Date.now()
+    picks = ({})
     focusInput()
   }
 
@@ -265,7 +303,7 @@ Item {
     var id = Model.newId()
     // One typed in an epic's group, or in a task that's in Jira, is made there
     // too: the field says so.
-    return save(Model.forJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id))
+    return save(Model.forJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id, orderType(makes)))
   }
 
   function retryCreate(id, values) { save(Create.retry(tasksData, id, values)) }
@@ -359,12 +397,12 @@ Item {
 
   // The answer to that: whether Jira gets it too.
   function moveAsked(toJira) {
-    var id = asking.id, place = asking.place
+    var id = asking.id, place = asking.place, type = orderType(asked)
     asking = null
     // Its place may have gone meanwhile.
     if (Model.find(tasksData.tasks, id) && (Model.find(tasksData.groups, place) || Model.find(tasksData.tasks, place))) {
       var next = Model.setGroup(tasksData, id, place, Date.now())
-      save(toJira ? Model.forJira(next, id) : next)
+      save(toJira ? Model.forJira(next, id, type) : next)
     }
     refocus()
   }
@@ -560,6 +598,7 @@ Item {
     }
     else if (event.key === Qt.Key_O && event.modifiers & Qt.ControlModifier && root.pageKey) root.openIssue(root.pageKey)
     else if (event.key === Qt.Key_F && event.modifiers & Qt.ControlModifier) searchField.start()
+    else if (event.key === Qt.Key_T && event.modifiers & Qt.ControlModifier && root.makes) root.nextType()
     else if (event.key === Qt.Key_Z && event.modifiers & Qt.ControlModifier && root.canUndo) root.undo()
     else return
     event.accepted = true
@@ -706,6 +745,8 @@ Item {
             folded: modelData.folded
             badge: modelData.jira && modelData.depth === 0 ? modelData.id : ""
             swatch: modelData.group ? root.tint(modelData.group) : "transparent"
+            look: modelData.look || ""
+            typeName: modelData.type || ""
             amount: modelData.depth === 0 ? Model.tally(root.tasksData, view).open : modelData.open
             selected: view !== "" && (root.page === view || root.cursorId === view)
             dropTarget: view !== "" && root.dropView === view
@@ -877,7 +918,7 @@ Item {
         visible: !root.renaming
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.visible ? epicKey.width + issueActions.width + Style.space(8) : 0) - Style.space(20))
+        width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.visible ? epicKey.width + issueActions.anchors.leftMargin + issueActions.width + Style.space(4) : 0) - Style.space(20))
         textFormat: Text.PlainText
         elide: Text.ElideRight
         text: root.group ? root.group.name : root.branch ? Model.cleanLine(root.branch.title, 200) : root.strings.t("view." + root.page)
@@ -901,11 +942,32 @@ Item {
         font.pixelSize: Style.font.bodySmall
       }
 
+      TypeMark {
+        id: pageType
+        readonly property var type: root.branch ? Model.typeOf(root.branch) : null
+        look: type ? type.look : ""
+        anchors.left: epicKey.right
+        anchors.leftMargin: Style.space(8)
+        anchors.baseline: heading.baseline
+
+        Text {
+          id: pageTypeName
+          anchors.left: parent.right
+          anchors.leftMargin: Style.space(5)
+          anchors.baseline: parent.baseline
+          textFormat: Text.PlainText
+          text: pageType.type ? pageType.type.name : ""
+          color: Util.alpha(root.fg, 0.6)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+        }
+      }
+
       Row {
         id: issueActions
         visible: epicKey.visible
         anchors.left: epicKey.right
-        anchors.leftMargin: Style.space(4)
+        anchors.leftMargin: pageType.visible ? pageType.width + pageTypeName.width + Style.space(17) : Style.space(4)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(2)
 
@@ -1087,12 +1149,30 @@ Item {
       }
     }
 
+    // What it's made as in Jira.
+    TypePicker {
+      id: typePicker
+      visible: root.makes !== null && types.length > 0
+      anchors.top: inputBox.bottom
+      anchors.topMargin: visible ? Style.space(6) : 0
+      width: parent.width
+      height: visible ? implicitHeight : 0
+      types: root.typesOf(root.makes)
+      current: root.makes && root.pickedType(root.makes) ? root.pickedType(root.makes).id : ""
+      strings: root.strings
+      tint: root.pageTint
+      onPicked: function(id) {
+        root.pickType(root.makes, id)
+        root.focusInput()
+      }
+    }
+
     // Three equal tabs, or as many as an epic's tasks have statuses in Jira,
     // on more than one line when they need it.
     Flow {
       id: tabs
       visible: !root.notes && !root.searching
-      anchors.top: inputBox.bottom
+      anchors.top: typePicker.bottom
       anchors.topMargin: visible ? Style.space(8) : 0
       width: parent.width
       height: visible ? implicitHeight : 0

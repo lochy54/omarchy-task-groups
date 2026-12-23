@@ -9,6 +9,9 @@ Column {
 
   required property var sends    // see Model.sendsToJira()
   required property var strings
+  property var types: []         // what it can be made as: see TypePicker
+  property var type: null
+  signal typePicked(string id)
   signal agreed()
   signal keptHere()
   signal cancelled()
@@ -25,6 +28,15 @@ Column {
     color: Util.alpha(Commons.Color.popups.text, 0.75)
     font.family: Style.font.family
     font.pixelSize: Style.font.bodySmall
+  }
+
+  TypePicker {
+    visible: root.types.length > 0
+    width: root.width
+    types: root.types
+    current: root.type ? root.type.id : ""
+    strings: root.strings
+    onPicked: function(id) { root.typePicked(id) }
   }
 
   Flow {
