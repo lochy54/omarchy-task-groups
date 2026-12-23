@@ -11,6 +11,10 @@ function issueOf(data, id) {
   return it && it.jira ? { id: it.jira.id, key: it.jira.key, epic: !!group, title: group ? group.name : it.title } : null
 }
 
+// Whether that's still the issue a change was planned for: the same one, in the
+// project whose types and fields it was planned with.
+function stays(now, issue) { return String(now.id) === issue.id && Jira.project(String(now.key)) === Jira.project(issue.key) }
+
 function cleanTitle(text) { return Model.cleanLine(text, 255) }
 
 function renamed(data, id, title) {

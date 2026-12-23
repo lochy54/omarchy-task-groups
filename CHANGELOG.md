@@ -10,6 +10,7 @@
 - With Jira on, **New group** is made in place as well: its name goes where the page's title is, and what Jira asks for an epic is in small boxes under it.
 - Closing the panel keeps what you were typing and hadn't saved: a title, the changes to a task or an epic, or a new group. It's there when you open it again.
 - Fixed: when the list changed while you were typing a title, such as when Jira was checked, the title went back to what it was.
+- Fixed: a status you picked for a task that then went from the panel, while Jira was being asked, is no longer sent.
 
 ## 1.8.0 (2026-12-23)
 

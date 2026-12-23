@@ -42,6 +42,8 @@
 //   jira-retype a task becomes a feature in an edit, and a bug by moving it, in
 //               its epic and with the field bugs require; not without
 //               permission, and a move Jira turns down is told
+//   jira-cancel a change of type called off while Jira is being asked is never
+//               sent, nor for a task that's gone or was opened again meanwhile
 //   jira-loose  a task under No group is made in the project picked, in no epic,
 //               with the time from before; it stays there, with its subtask and
 //               the others in no epic
@@ -57,6 +59,7 @@ import Quickshell
 import Quickshell.Io
 import "Model.js" as Model
 import "Create.js" as Create
+import "Edit.js" as Edit
 
 ShellRoot {
   id: shell
@@ -761,6 +764,68 @@ ShellRoot {
           && puts.length === 3 && puts[0].indexOf('/issue/11 {"fields":{"issuetype":{"id":"10005"}}}') > 0 && puts[1].indexOf('{"fields":{"customfield_3":["acme"]}}') > 0
           && moves.length === 2 && moves[1].indexOf('"PRJ,10004,1":{"issueIdsOrKeys":["11"]') > 0 && moves[1].indexOf('"inferFieldDefaults":true') > 0 && !a.jira.busy
         shell.finish(good, [JSON.stringify(s) + " puts=" + puts.length + " moves=" + moves.length + " busy=" + a.jira.busy])
+      }
+    }
+  }
+
+  // ---- jira-cancel: each case acts the moment a request of its kind goes out,
+  // while its answer is on the way. Then: how many edits and moves were sent.
+  Timer {
+    id: cancelling
+    interval: 40
+    repeat: true
+    running: shell.scenario === "jira-cancel" && a.ready
+    property int at: -1
+    property string stage: "start"
+    property var before: null
+    property var seen: []
+    readonly property var cases: [
+      ["asked if it may", "GET may", function(e) { e.close() }],
+      ["edit sent", "PUT edit", function(e) { e.close() }],
+      ["issue read", "GET type", function(e) { e.close() }],
+      ["opened again", "GET type", function(e) { e.close(); e.open("jira-11") }],
+      ["left alone", "GET type", function(e) {}],
+      ["task gone", "GET type", function(e) { a.apply(Edit.deleted(a.data_, "jira-11", Date.now(), false)) }]
+    ]
+    function count(kind) { return shell.fakeRequests(kind).length }
+    onTriggered: {
+      var e = a.jira.editor, bug = a.jira.creator.metas["PRJ/task/10004"]
+      if (stage === "start") {
+        a.applySettings(shell.jiraSettings)
+        stage = "ready"
+      } else if (stage === "ready") {
+        if (!a.jira.account || a.jira.busy || !Model.find(a.data_.tasks, "jira-11")) return
+        if (!bug) return a.jira.creator.needTaskMeta("PRJ", "task", "10004")
+        at++
+        e.open("jira-11")
+        stage = "open"
+      } else if (stage === "open") {
+        if (!e.editing.form || a.jira.busy) return
+        before = [count(cases[at][1]), count("PUT edit"), count("POST retype")]
+        e.save({ name: "Header", assignee: "", values: { customfield_3: "acme" }, type: "10004" }, bug)
+        stage = "saving"
+      } else if (stage === "saving") {
+        if (count(cases[at][1]) === before[0]) return
+        cases[at][2](e)
+        stage = "sent"
+      } else if (stage === "sent") {
+        if (a.jira.busy) return
+        seen.push(cases[at][0] + " " + (count("PUT edit") - before[1]) + "," + (count("POST retype") - before[2]))
+        e.close()
+        if (at < cases.length - 1) return stage = "ready"
+        // A status, for a task that goes while Jira is asked which it offers.
+        before = [count("GET transitions"), count("POST move")]
+        a.jira.changeStatus("jira-12", { status: "done" })
+        stage = "status"
+      } else if (stage === "status") {
+        if (count("GET transitions") === before[0]) return
+        a.apply(Edit.deleted(a.data_, "jira-12", Date.now(), false))
+        stage = "status sent"
+      } else if (stage === "status sent") {
+        if (a.jira.busy) return
+        seen.push("status " + (count("POST move") - before[1]))
+        stop()
+        shell.finish(JSON.stringify(seen) === JSON.stringify(["asked if it may 0,0", "edit sent 1,0", "issue read 1,0", "opened again 1,0", "left alone 1,1", "task gone 1,0", "status 0"]), seen)
       }
     }
   }

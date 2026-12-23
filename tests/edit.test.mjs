@@ -148,6 +148,15 @@ test("changes: only what the user changed is sent", () => {
   assert.deepEqual(plain(E.wrong(f, now({}))), [])
 })
 
+test("stays: what's about to be moved is still the issue it was planned for", () => {
+  const issue = { id: "11", key: "PRJ-11" }
+  assert.equal(E.stays({ id: "11", key: "PRJ-11" }, issue), true)
+  assert.equal(E.stays({ id: "11", key: "PRJ-90" }, issue), true)   // same project: the types are the same
+  assert.equal(E.stays({ id: "11", key: "OPS-3" }, issue), false)
+  assert.equal(E.stays({ id: "12", key: "PRJ-11" }, issue), false)
+  assert.equal(E.stays({ id: "11" }, issue), false)
+})
+
 test("dirty: whether closing the form would lose something", () => {
   const f = E.formOf(TYPED), same = { name: f.name, assignee: f.assignee, values: plain(f.values), type: f.type }
   assert.equal(E.dirty(f, same), false)

@@ -321,6 +321,9 @@ Item {
     if (move.want && move.want.id) return make(move.want)
     read("GET", path, "", function(reply) {
       if (!reply.ok) return end(null, trouble(reply))
+      // Gone, or another issue, since it was asked.
+      var now = Model.find(store.data_.tasks, move.taskId)
+      if (!now || !now.jira || now.jira.id !== task.jira.id) return end(null, "")
       var options = Jira.options(reply.json.transitions, task)
       var only = move.want ? Jira.choose(options, move.want) : null
       if (only) make(only)

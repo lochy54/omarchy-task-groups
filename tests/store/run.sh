@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete jira-fields jira-types jira-retype jira-loose alert update}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete jira-fields jira-types jira-retype jira-cancel jira-loose alert update}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
@@ -78,7 +78,7 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
     fi
     # A task that an edit makes a feature, and only a move a bug: refused once,
     # then slow.
-    if [ "$scenario" = jira-retype ]; then
+    if [ "$scenario" = jira-retype ] || [ "$scenario" = jira-cancel ]; then
       printf '%s\n' 200 '{"issueTypes":[{"id":"10001","name":"Task","untranslatedName":"Task","hierarchyLevel":0},{"id":"10004","name":"Bug","hierarchyLevel":0},{"id":"10005","name":"Feature","hierarchyLevel":0},{"id":"10003","name":"Sub-task","subtask":true,"hierarchyLevel":-1}]}' > "$fake/types"
       printf '%s\n' 200 '{"fields":[{"fieldId":"customfield_3","name":"Customer","required":true,"schema":{"type":"array","items":"string"}}]}' > "$fake/fields-10004"
       printf '%s\n' 200 '{"fields":[]}' > "$fake/fields-10005"
@@ -92,8 +92,18 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
       printf '%s\n' 200 '{"taskId":"900","status":"COMPLETE","failedAccessibleIssues":{"11":["Not now."]}}' > "$fake/queue.1"
       printf '%s\n' 200 '{"taskId":"900","status":"RUNNING"}' > "$fake/queue.2"
       printf '%s\n' 200 '{"taskId":"900","status":"COMPLETE","processedAccessibleIssues":[11]}' > "$fake/queue"
-      printf '%s\n' 200 '{"id":"11","fields":{"issuetype":{"id":"10005","name":"Feature","hierarchyLevel":0},"parent":{"id":"1"}}}' > "$fake/type"
-      printf '%s\n' 200 '{"id":"11","fields":{"issuetype":{"id":"10004","name":"Bug","hierarchyLevel":0},"parent":{"id":"1"}}}' > "$fake/type.3"
+      printf '%s\n' 200 '{"id":"11","key":"PRJ-11","fields":{"issuetype":{"id":"10005","name":"Feature","hierarchyLevel":0},"parent":{"id":"1"}}}' > "$fake/type"
+      printf '%s\n' 200 '{"id":"11","key":"PRJ-11","fields":{"issuetype":{"id":"10004","name":"Bug","hierarchyLevel":0},"parent":{"id":"1"}}}' > "$fake/type.3"
+      # Every move works, and each answer takes long enough to cancel meanwhile.
+      if [ "$scenario" = jira-cancel ]; then
+        form 10001 > "$fake/form.2"
+        sed 's/{"issues":\[\({.*}\)\],"isLast"/{"issues":[\1,{"id":"12","key":"PRJ-12","fields":{"summary":"Footer","status":{"name":"Da fare","statusCategory":{"key":"new"}},"issuetype":{"id":"10001","hierarchyLevel":0}}}],"isLast"/' "$here/jira/tasks" > "$fake/tasks"
+        cp "$fake/may" "$fake/may.1"
+        cp "$fake/queue" "$fake/queue.1"
+        cp "$fake/queue" "$fake/queue.2"
+        cp "$fake/type" "$fake/type.3"
+        for f in may edit type transitions; do echo 0.5 > "$fake/$f.wait"; done
+      fi
     fi
     # A task in no epic with a subtask, found by the next search beside one made
     # in Jira itself.

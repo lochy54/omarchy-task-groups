@@ -149,14 +149,28 @@ Item {
         fail("gone", "")
         return next()
       }
+      // Asked right before each request that changes something: what was read
+      // for it took time, and meanwhile the user may have called it off, or the
+      // task may have gone or become another issue.
+      function wanted() {
+        if (editing !== mine) return false
+        var there = root.issueOf(id)
+        if (there && Edit.stays(there, issue)) return true
+        fail("gone", "")
+        return false
+      }
       function put() {
-        if (editing !== mine) return next()
+        if (!wanted()) return next()
         jira.request("PUT", "/rest/api/3/issue/" + issue.id, JSON.stringify({ fields: fields }), function(reply) {
           if (!reply.ok) fail(trouble(reply), Create.reason(reply.json))
           else if (!jira.stale()) {
             if (fields.summary) keepTitle(id, issue.id, fields.summary)
             if (fields.issuetype) keepType(id, issue.id, Model.find(form.swaps, now.type))
-            if (plan.move) return move(id, issue, plan.move, fail, saved, next)
+            if (plan.move) {
+              // The rest is saved by now, even if the move is called off.
+              jira.again = true
+              return move(id, issue, plan.move, wanted, fail, saved, next)
+            }
             saved()
           }
           next()
@@ -169,15 +183,16 @@ Item {
         function has(name) { return !!may[name] && may[name].havePermission === true }
         if (!reply.ok) fail(trouble(reply), Create.reason(reply.json))
         else if (!has("MOVE_ISSUES") || !has("BULK_CHANGE")) fail("move", "")
-        else return nothing ? move(id, issue, plan.move, fail, saved, next) : put()
+        else return nothing ? move(id, issue, plan.move, wanted, fail, saved, next) : put()
         next()
       })
     }, function(why) { fail(why, "") })
   }
 
   // Moves an issue to a type Jira doesn't change it to in an edit. Jira queues
-  // the move, so its end is waited for, at most a minute.
-  function move(id, issue, to, fail, saved, next) {
+  // the move, so its end is waited for, at most a minute. wanted() says whether
+  // it may still be sent.
+  function move(id, issue, to, wanted, fail, saved, next) {
     var project = Jira.project(issue.key), path = "/rest/api/3/issue/" + issue.id + "?fields=issuetype,parent"
     function end(problem, detail) {
       if (problem === "unsure") jira.again = true
@@ -186,8 +201,11 @@ Item {
     }
     // No answer to a request that changes something: it may have gone through.
     function lost(reply) { return ["network", "server", "reply", "large"].indexOf(reply.problem) >= 0 }
+    if (!wanted()) return next()
     jira.read("GET", path, "", function(reply) {
+      if (!wanted()) return next()
       if (!reply.ok) return end(trouble(reply), Create.reason(reply.json))
+      if (!Edit.stays(reply.json, issue)) return end("gone", "")
       var parent = reply.json.fields && reply.json.fields.parent, tries = 0
       var body = Edit.moveBody(project, { id: issue.id, parent: parent && Model.JIRA_ID.test(parent.id) ? parent.id : "" }, to)
       jira.request("POST", "/rest/api/3/bulk/issues/move", JSON.stringify(body), function(reply) {
