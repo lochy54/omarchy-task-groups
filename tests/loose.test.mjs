@@ -218,9 +218,9 @@ test("the project offered first is the one most used here", () => {
   assert.equal(M.usualProject(made(add(d, "m1"))), "PRJ")
 })
 
-test("No group can be reached with Jira on and nothing here yet", () => {
+test("No epic and No group can be reached with Jira on and nothing here yet", () => {
   assert.deepEqual(plain(M.tree(M.empty(), "")), [])
-  assert.deepEqual(plain(M.tree(J.sync(M.empty(), [], [], me, NOW), "")).map(r => r.id), ["none"])
+  assert.deepEqual(plain(M.tree(J.sync(M.empty(), [], [], me, NOW), "")).map(r => r.id), ["noepic", "none"])
 })
 
 test("statuses are asked for the projects of all that shows", () => {
@@ -236,35 +236,59 @@ const steps = { PRJ: J.projectSteps([
   { id: "1", statuses: [st("Epic only", "new")] }]) }
 const at = (n, name, key, title = "t" + n) => { const i = issue(n, title); i.fields.status = st(name, key); return i }
 
-test("No group's tabs are the Jira statuses of the tasks there", () => {
+test("No epic's tabs are the Jira statuses of the tasks there", () => {
   let d = J.sync(start, [site], [at(81, "Opportunity", "new"), at(82, "To release", "indeterminate")], me, NOW, { steps })
-  const tabs = M.tabs(d, "none")
+  const tabs = M.tabs(d, "noepic")
   assert.deepEqual(plain(tabs.map(t => [t.name, t.status])), [["Opportunity", "todo"], ["Da completare", "todo"],
     ["To release", "in_progress"], ["In corso", "in_progress"], ["Scartata", "done"], ["Completata", "done"]])
-  const names = (d, i) => plain(M.tasksIn(d, "none", tabs[i].id, tabs).map(t => t.id))
+  const names = (d, i) => plain(M.tasksIn(d, "noepic", tabs[i].id, tabs).map(t => t.id))
   assert.deepEqual([names(d, 0), names(d, 1), names(d, 2)], [["jira-81"], [], ["jira-82"]])
   // The page of a task there has the same ones.
   assert.deepEqual(plain(M.tabs(d, "jira-81")), plain(tabs))
   roundTrips(d)
   // Kept while Jira can't be asked for them; gone with the last task.
   d = J.sync(d, [site], [at(81, "Opportunity", "new")], me, NOW)
-  assert.equal(M.tabs(d, "none").length, 6)
+  assert.equal(M.tabs(d, "noepic").length, 6)
   d = J.sync(d, [site], [], me, NOW, { steps })
-  assert.deepEqual(plain(M.tabs(d, "none").map(t => t.id)), ["todo", "in_progress", "done"])
+  assert.deepEqual(plain(M.tabs(d, "noepic").map(t => t.id)), ["todo", "in_progress", "done"])
   roundTrips(d)
   // Nor do they outlive the connection.
   d = J.forget(J.sync(start, [site], [at(81, "Opportunity", "new")], me, NOW, { steps }), NOW)
-  assert.equal(M.tabs(d, "none").length, 3)
+  assert.equal(M.tabs(d, "noepic").length, 3)
 })
 
 test("the user's own tasks sit in the plainest tab of their kind, not just the first", () => {
   let d = J.sync(start, [site], [at(81, "Opportunity", "new")], me, NOW, { steps })
-  d = M.addTask(d, "Water the plants", "", "b1", NOW)
-  const tabs = M.tabs(d, "none"), name = d => tabs.find(t => t.id === M.tabOf(tabs, find(d, "b1"))).name
+  d = M.addTask(d, "Water the plants", "jira-81", "b1", NOW)
+  const tabs = M.tabs(d, "noepic"), name = d => tabs.find(t => t.id === M.tabOf(tabs, find(d, "b1"))).name
   assert.equal(name(d), "Da completare")
   assert.equal(name(M.toggleTimer(d, "b1", NOW)), "In corso")
   assert.equal(name(M.setStatus(d, "b1", "done", NOW)), "Completata")
   assert.equal(M.tabFor(tabs, "todo").name, "Da completare")
   // With no such name, the first.
   assert.equal(M.tabFor([{ id: "todo:a", name: "A", status: "todo" }, { id: "todo:b", name: "B", status: "todo" }], "todo").name, "A")
+})
+
+test("tasks in Jira and the user's own never share a page without a group", () => {
+  let d = J.sync(start, [site], [at(81, "Opportunity", "new")], me, NOW, { steps })
+  d = M.addTask(d, "Water the plants", "", "b1", NOW)
+  d = M.addTask(d, "Kept here", "jira-81", "b2", NOW)       // a subtask goes with its task
+  d = add(d, "m1")                                          // and one on its way to Jira is there already
+  const ids = v => plain(M.inView(d, v).map(t => t.id))
+  assert.deepEqual(ids("noepic"), ["m1", "b2", "jira-81"])
+  assert.deepEqual(ids("none"), ["b1"])
+  assert.equal(ids("all").length, 4)
+  assert.deepEqual(plain(M.tabs(d, "none").map(t => t.id)), ["todo", "in_progress", "done"])
+  assert.deepEqual(["b1", "b2", "m1", "jira-81"].map(id => M.homeOf(d, find(d, id))), ["none", "noepic", "noepic", "noepic"])
+  assert.deepEqual(plain(M.tree(d, "")).filter(r => r.depth < 2).map(r => [r.id, r.depth, r.jira]), [["jira-1", 0, true],
+    ["noepic", 0, true], ["m1", 1, false], ["jira-81", 1, true], ["none", 0, false], ["b1", 1, false]])
+  assert.deepEqual(plain(M.sections(d, "all", "todo").map(s => s.id)), ["noepic", "none"])
+  assert.deepEqual(plain(M.search(d, "t").sections.map(s => s.id)), ["noepic", "none"])
+  // Kept here after all, it's the user's own.
+  assert.equal(M.homeOf(C.keepHere(d, "m1"), find(C.keepHere(d, "m1"), "m1")), "none")
+  // Each folds by itself.
+  d = M.setFolded(d, "noepic", true)
+  roundTrips(d)
+  assert.deepEqual(plain(M.tree(d, "")).filter(r => !r.depth).map(r => r.folded), [false, true, false])
+  roundTrips(M.setFolded(d, "noepic", false))
 })
