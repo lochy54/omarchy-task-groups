@@ -256,10 +256,8 @@ test("fields filled in for one task are its own, not the epic's", () => {
   assert.deepEqual(plain(M.find(again.groups, "jira-1").jira.fill), { customfield_1: "10", customfield_2: "x", customfield_3: "z" })
 })
 
-test("the form starts with Jira's usual choices, and sums itself up in a line", () => {
+test("the form starts with Jira's usual choices, then what's known", () => {
   const m = C.meta("2", META)
   const v = C.startOf(m, { customfield_1: "10" })
   assert.deepEqual(plain(v), { priority: "3", customfield_1: "10" })
-  assert.equal(C.summary(m.fields, { ...v, customfield_2: ["20", "21"], labels: "a b", customfield_6: "acc-1", duedate: "" }, [{ value: "acc-1", label: "Luca" }]),
-    "Fornitore: Rossi · Priorità: Media · Prodotto: A, B · Etichette: a b · Referente: Luca")
 })

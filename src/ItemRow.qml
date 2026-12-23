@@ -30,6 +30,7 @@ Rectangle {
   // In Jira: a new title on its way or refused, and the question before deleting.
   readonly property var retitled: fromJira ? view.titleOf(item.id) : null
   readonly property var removal: fromJira ? view.removalOf(item.id) : null
+  readonly property bool changing: fromJira && view.draft.issueId === item.id
   readonly property bool hasCursor: view.cursorId === item.id
   readonly property bool fromJira: !note && !!item.jira
   readonly property bool queued: !note && view.hasQueuedTime(item)
@@ -49,11 +50,12 @@ Rectangle {
   readonly property bool named: parentTask !== null && !nested && view.page !== parentTask.id && !editing
   readonly property real inset: nested ? Style.space(24) : 0
   readonly property var held: note || parentTask ? null : Model.tally(view.tasksData, item.id)
-  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || sends !== null || removal !== null || change !== null)
+  readonly property bool hot: !editing && view.dragId === "" && (hover.hovered || hasCursor || picking || sends !== null || removal !== null || change !== null || changing)
 
   implicitHeight: line.height + (picker.active ? picker.height + Style.space(10) : 0)
     + (statusPicker.active ? statusPicker.height + Style.space(10) : 0)
     + (ask.active ? ask.height + Style.space(10) : 0)
+    + (editForm.active ? editForm.height + Style.space(10) : 0)
     + (askDelete.active ? askDelete.height + Style.space(10) : 0)
     + (titleTrouble.active ? titleTrouble.height + Style.space(10) : 0)
     + (trouble.active ? trouble.height + Style.space(10) : 0)
@@ -354,7 +356,7 @@ Rectangle {
           visible: !root.fromJira || root.view.editor !== null
           iconText: "󰏫"
           tooltipText: root.strings.t(root.fromJira ? "edit.open" : "item.edit")
-          foreground: root.fg
+          foreground: root.changing ? root.accent : root.fg
           onClicked: root.view.change(root.item.id)
         }
         Ui.PanelActionButton {
@@ -424,6 +426,24 @@ Rectangle {
       strings: root.strings
       onPicked: function(option) { root.view.changeStatus(root.item.id, option) }
       onOpenRequested: root.view.openTask(root.item.id)
+    }
+  }
+
+  Loader {
+    id: editForm
+    active: root.changing
+    anchors.top: line.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: Style.space(36) + root.inset
+    anchors.rightMargin: Style.space(10)
+    onLoaded: Qt.callLater(function() { if (root.changing) root.view.reveal(root) })
+    onHeightChanged: Qt.callLater(function() { if (root.changing) root.view.reveal(root) })
+    sourceComponent: EditForm {
+      draft: root.view.draft
+      strings: root.strings
+      onCancelled: root.view.closeEditor()
+      onPopupOpened: function(item) { root.view.makeRoom(item) }
     }
   }
 

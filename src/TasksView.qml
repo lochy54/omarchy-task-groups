@@ -54,7 +54,7 @@ Item {
   // The Jira issue this page is about, or "".
   readonly property string pageKey: branch ? (branch.jira ? branch.jira.key : "") : group && group.jira ? group.jira.key : ""
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "settings", "new"].indexOf(chosen) >= 0 || (chosen === "edit" && editIssue.issue) || group || branch ? chosen : "all"
+  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "settings", "new"].indexOf(chosen) >= 0 || group || branch ? chosen : "all"
   // The sidebar's rows, replaced only when they differ: typing a comment
   // changes the data at every key.
   readonly property var newTree: Model.tree(tasksData, branch ? chosen : "")
@@ -89,7 +89,7 @@ Item {
   // comes back when it's emptied.
   readonly property bool searching: searchField.text.trim() !== ""
   readonly property var found: searching ? Model.search(tasksData, searchField.text) : { groups: [], sections: [], notes: [] }
-  readonly property bool guide: page === "guide" || page === "settings" || page === "new" || page === "edit" // without tasks
+  readonly property bool guide: page === "guide" || page === "settings" || page === "new" // without tasks
   readonly property int page_: 100 // rows shown at first, and per "show more"
   property int limit: page_
   // The tabs of this page, and the open one: a page without the tab asked for
@@ -167,29 +167,18 @@ Item {
     return type ? Object.assign({ "for": where.project + "/" + where.kind }, type) : null
   }
 
-  // The fields Jira has for what's being typed, besides its title. What they
-  // hold goes with it once they've been opened; until then, what the epic's
-  // group remembers does.
+  // The fields Jira has for what's being typed, besides its title. They start
+  // with its usual choices, the last answers and what the epic's group remembers.
   readonly property var makesType: pickedType(makes)
   readonly property string makesKey: makes && makesType ? jira.creator.metaKey(makes.project, makes.kind, makesType.id) : ""
   readonly property var makesMeta: makesKey ? jira.creator.metas[makesKey] || null : null
   readonly property var makesFields: makesMeta ? makesMeta.fields : []
-  onMakesKeyChanged: if (makesKey && shown) jira.creator.knowTaskMeta(makes.project, makes.kind, makesType.id)
+  onMakesKeyChanged: if (makesKey && shown) jira.creator.needTaskMeta(makes.project, makes.kind, makesType.id)
   readonly property var remembered: home && home.jira && home.jira.fill ? home.jira.fill : {}
   property var typed: ({})           // what the user put in, by field id
-  property bool fieldsUsed: false
-  property bool fieldsOpen: false
   property var fieldsWrong: []
-  readonly property bool filling: fieldsOpen && makesFields.length > 0
   readonly property var fieldValues: makesMeta ? Object.assign(Create.startOf(makesMeta, jira.creator.answers[makesKey]), remembered, typed) : {}
 
-  function openFields(open) {
-    fieldsOpen = open
-    if (!open) return focusInput()
-    fieldsUsed = true
-    taskFields.contentY = 0
-    jira.creator.needTaskMeta(makes.project, makes.kind, makesType.id)
-  }
   readonly property var peopleThere: makes ? jira.creator.people[makes.project] || [] : []
   function typeField(id, value) {
     var next = Object.assign({}, typed)
@@ -199,8 +188,6 @@ Item {
   }
   function forgetFields() {
     typed = {}
-    fieldsUsed = false
-    fieldsOpen = false
     fieldsWrong = []
   }
 
@@ -266,10 +253,8 @@ Item {
     commentingId = ""
     searchField.text = ""
     closeChange()
-    if (editor) {
-      editor.cancelDelete()
-      editor.close()
-    }
+    draft.close()
+    if (editor) editor.cancelDelete()
   }
 
   function focusInput() {
@@ -278,7 +263,6 @@ Item {
       if (root.searching) searchField.forceActiveFocus()
       else if (root.page === "settings") settingsView.focusPage()
       else if (root.page === "new") newGroup.start()
-      else if (root.page === "edit") editIssue.forceActiveFocus()
       else (root.guide ? guideView : input).forceActiveFocus()
     })
   }
@@ -367,18 +351,12 @@ Item {
     }
     var fill = null
     if (makes && makesMeta) {
-      // Jira wouldn't take it without these, so they're asked for first.
-      if (Create.wrong(fieldsUsed ? makesFields : makesFields.filter(function(f) { return f.required }), fieldsUsed ? fieldValues : remembered).length > 0) {
-        fieldsWrong = Create.wrong(makesFields, fieldValues)
-        openFields(true)
-        return false
-      }
-      if (fieldsUsed) {
-        fill = {}
-        makesFields.forEach(function(f) { if (fieldValues[f.id] !== undefined) fill[f.id] = fieldValues[f.id] })
-      }
+      // Jira wouldn't take it like this.
+      fieldsWrong = Create.wrong(makesFields, fieldValues)
+      if (fieldsWrong.length > 0) return false
+      fill = {}
+      makesFields.forEach(function(f) { if (fieldValues[f.id] !== undefined) fill[f.id] = fieldValues[f.id] })
     }
-    fieldsOpen = false
     status = "todo"
     var id = Model.newId()
     // One typed in an epic's group, or in a task that's in Jira, is made there
@@ -395,6 +373,7 @@ Item {
     limit = page_
     editingId = ""
     pickingId = ""
+    draft.close()
     asking = null
     flick.contentY = 0
     focusInput()
@@ -542,6 +521,7 @@ Item {
 
   function edit(id) {
     if (fromJira(id) && !editor) return
+    draft.close()
     if (editor) editor.setTitle(id, null)
     pickingId = ""
     editingId = id
@@ -549,7 +529,7 @@ Item {
 
   // The pencil: for what's in Jira, all that can be changed there.
   function change(id) {
-    if (fromJira(id)) openEditor(id, false)
+    if (fromJira(id)) openEditor(id)
     else edit(id)
   }
 
@@ -572,13 +552,14 @@ Item {
   function titleOf(id) { return editor ? editor.titles[id] || null : null }
 
   // The deletion being asked about in this row.
-  function removalOf(id) { return editor && page !== "edit" && editor.removal && editor.removal.id === id ? editor.removal : null }
+  function removalOf(id) { return editor && editor.removal && editor.removal.id === id ? editor.removal : null }
 
   function askDelete(id) {
     if (!editor) return
     pickingId = ""
     editingId = ""
     closeChange()
+    draft.close()
     editor.askDelete(id)
   }
 
@@ -587,16 +568,23 @@ Item {
     refocus()
   }
 
-  // An epic or a task has a page to change it or delete it, which goes back to
-  // where it was opened.
-  property string cameFrom: ""
-  function openEditor(id, toDelete) {
+  // All that can be changed in Jira, in a form under its row, or under the
+  // title of its own page.
+  readonly property alias draft: draft
+  function openEditor(id) {
+    if (draft.issueId === id) return closeEditor()
     if (!editor || !Edit.issueOf(tasksData, id)) return
-    cameFrom = searching ? id : chosen
-    editIssue.issueId = id
-    go("edit")
-    editIssue.start(id, toDelete)
+    pickingId = ""
+    editingId = ""
+    closeChange()
+    editor.cancelDelete()
+    draft.open(id)
   }
+  function closeEditor() {
+    draft.close()
+    refocus()
+  }
+  readonly property bool changingPage: !searching && (draft.issueId === page || removalOf(page) !== null)
 
   function copy(text) { Quickshell.clipboardText = text }
 
@@ -625,6 +613,16 @@ Item {
     var y = row.mapToItem(list, 0, 0).y
     if (y < flick.contentY) flick.contentY = y
     else if (y + row.height > flick.contentY + flick.height) flick.contentY = y + row.height - flick.height
+  }
+
+  // Scrolls a form up when the menu that just opened would end below the panel.
+  property real menuRoom: 0          // how far past its end that may go
+  function makeRoom(item) {
+    var past = item.mapToItem(root, 0, item.height).y + Style.space(250) - root.height
+    if (past <= 0) return
+    var area = changingPage ? pageChange : flick
+    menuRoom = Style.space(250)
+    area.contentY += Math.min(past, Math.max(0, item.mapToItem(area, 0, 0).y))
   }
 
   // ---- dragging a task onto the sidebar
@@ -676,6 +674,7 @@ Item {
   Keys.onPressed: function(event) {
     if (event.key === Qt.Key_Escape && root.asking) root.dontMove()
     else if (event.key === Qt.Key_Escape && root.editor && root.editor.removal && !root.editor.removal.going) root.dontDelete()
+    else if (event.key === Qt.Key_Escape && draft.issueId !== "") root.closeEditor()
     else if (event.key === Qt.Key_Escape) root.closeRequested()
     else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier)) root.goNext(-1)
     else if (event.key === Qt.Key_Tab) root.goNext(1)
@@ -975,13 +974,11 @@ Item {
     onCancelled: root.go("all")
   }
 
-  EditIssue {
-    id: editIssue
-    visible: root.page === "edit"
-    anchors.fill: main
+  EditDraft {
+    id: draft
     store: root.store
-    strings: root.strings
-    onClosed: root.go(root.cameFrom)
+    onClosed: root.refocus()
+    onIssueIdChanged: root.menuRoom = 0
   }
 
   Item {
@@ -1070,7 +1067,7 @@ Item {
           iconText: "󰏫"
           tooltipText: root.strings.t("edit.open")
           foreground: root.fg
-          onClicked: root.openEditor(root.page, false)
+          onClicked: root.openEditor(root.page)
         }
         Ui.PanelActionButton {
           visible: root.editor !== null
@@ -1079,7 +1076,7 @@ Item {
           tooltipText: root.strings.t("delete.open")
           foreground: root.fg
           hoverColor: Commons.Color.urgent
-          onClicked: root.openEditor(root.page, true)
+          onClicked: root.askDelete(root.page)
         }
       }
 
@@ -1182,12 +1179,53 @@ Item {
       font.pixelSize: Style.font.bodySmall
     }
 
+    // Changing the epic or the task this page is about, or deleting it.
+    Flickable {
+      id: pageChange
+      visible: root.changingPage
+      anchors.top: broken.bottom
+      anchors.topMargin: visible ? Style.space(12) : 0
+      width: parent.width
+      height: visible ? Math.min(contentHeight, main.height * 0.7) : 0
+      contentHeight: pageForm.height
+      bottomMargin: root.menuRoom
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+
+      Loader {
+        id: pageForm
+        active: root.changingPage
+        width: pageChange.width
+        sourceComponent: root.draft.issueId === root.page ? changing : deleting
+      }
+      Component {
+        id: changing
+        EditForm {
+          draft: root.draft
+          strings: root.strings
+          onCancelled: root.closeEditor()
+          onPopupOpened: function(item) { root.makeRoom(item) }
+        }
+      }
+      Component {
+        id: deleting
+        AskDelete {
+          removal: root.removalOf(root.page) || { about: null, busy: false, going: false, news: false, problem: "", detail: "" }
+          epic: root.group !== null
+          strings: root.strings
+          onAgreed: root.editor.confirmDelete()
+          onCancelled: root.dontDelete()
+        }
+      }
+    }
+
     Rectangle {
       id: inputBox
-      anchors.top: broken.bottom
-      anchors.topMargin: Style.space(12)
+      anchors.top: pageChange.bottom
+      anchors.topMargin: visible ? Style.space(12) : 0
       width: parent.width
-      visible: !root.searching
+      visible: !root.searching && !root.changingPage
       height: visible ? Math.min(input.implicitHeight, Style.space(110)) : 0
       radius: Style.cornerRadius
       color: Util.alpha(root.pageTint, input.activeFocus ? 0.12 : 0.07)
@@ -1240,7 +1278,7 @@ Item {
     // Under No group: whether Jira gets it, and in which project.
     Column {
       id: loose
-      visible: root.looseOffered && !root.searching
+      visible: root.looseOffered && inputBox.visible
       anchors.top: inputBox.bottom
       anchors.topMargin: visible ? Style.space(6) : 0
       width: parent.width
@@ -1288,7 +1326,7 @@ Item {
     // What it's made as in Jira.
     TypePicker {
       id: typePicker
-      visible: root.makes !== null && types.length > 0
+      visible: root.makes !== null && types.length > 0 && inputBox.visible
       anchors.top: loose.bottom
       anchors.topMargin: visible ? Style.space(6) : 0
       width: parent.width
@@ -1303,67 +1341,34 @@ Item {
       }
     }
 
-    // Its other fields, or what they hold.
-    Item {
-      id: fieldsLine
-      visible: typePicker.visible && root.makesFields.length > 0
-      anchors.top: typePicker.bottom
-      anchors.topMargin: visible ? Style.space(6) : 0
-      width: parent.width
-      height: visible ? Style.space(24) : 0
-
-      Ui.Button {
-        id: fieldsButton
-        height: parent.height
-        text: root.strings.t("fields.title")
-        iconText: root.filling ? "󰅀" : "󰅂"
-        leftAlign: true
-        foreground: root.filling ? root.pageTint : Util.alpha(root.fg, 0.8)
-        fontSize: Style.font.bodySmall
-        onClicked: root.openFields(!root.fieldsOpen)
-      }
-      Text {
-        anchors.left: fieldsButton.right
-        anchors.leftMargin: Style.space(6)
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        elide: Text.ElideRight
-        text: Create.summary(root.makesFields, root.fieldsUsed ? root.fieldValues : root.remembered, root.peopleThere)
-          || root.makesFields.map(function(f) { return f.name }).join(", ")
-        color: Util.alpha(root.fg, 0.55)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.bodySmall
-      }
-    }
-
+    // Its other fields.
     TaskFields {
       id: taskFields
-      visible: root.filling
-      anchors.top: fieldsLine.bottom
-      anchors.topMargin: Style.space(8)
-      anchors.bottom: parent.bottom
+      visible: typePicker.visible && root.makesFields.length > 0
+      anchors.top: typePicker.bottom
+      anchors.topMargin: visible ? Style.space(8) : 0
       width: parent.width
+      height: visible ? implicitHeight : 0
+      room: main.height * 0.4
       fields: root.makesFields
       strings: root.strings
       values: root.fieldValues
       people: root.peopleThere
       wrong: root.fieldsWrong
-      fg: root.fg
       onEdited: function(id, value) { root.typeField(id, value) }
-      onMade: {
+      onAccepted: {
         if (root.submit(input.text)) input.text = ""
-        if (input.text.trim() === "") root.focusInput()
+        if (root.fieldsWrong.length === 0) root.focusInput()
       }
-      Keys.onEscapePressed: root.openFields(false)
+      onDone: root.focusInput()
     }
 
     // Three equal tabs, or as many as an epic's tasks have statuses in Jira,
     // on more than one line when they need it.
     Flow {
       id: tabs
-      visible: !root.notes && !root.searching && !root.filling
-      anchors.top: fieldsLine.bottom
+      visible: !root.notes && !root.searching
+      anchors.top: taskFields.bottom
       anchors.topMargin: visible ? Style.space(8) : 0
       width: parent.width
       height: visible ? implicitHeight : 0
@@ -1408,13 +1413,13 @@ Item {
 
     Flickable {
       id: flick
-      visible: !root.filling
       anchors.top: tabs.bottom
       anchors.topMargin: Style.space(8)
       anchors.bottom: parent.bottom
       anchors.bottomMargin: Style.space(4)
       width: parent.width
       contentHeight: list.height
+      bottomMargin: root.menuRoom
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       acceptedButtons: Qt.NoButton // the wheel scrolls; dragging moves tasks

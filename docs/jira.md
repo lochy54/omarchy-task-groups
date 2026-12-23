@@ -70,9 +70,9 @@ With Jira on, **New group** has a box, **Create an epic in Jira**:
 - **Keep it here only** moves it, and Jira never gets its title. The time and comments you add to it still go on the epic, or on the task it's in.
 - **Cancel** leaves it where it was.
 
-**Jira fields**, under the type, opens the other fields Jira has for it, such as product, customer or priority, with Jira's own choices. Fill in what you want and press Enter in the field above, or **Create**. They stay filled in for the next task until you go to another page; the line shows what they hold.
+Under the type are the other fields Jira has for it, such as product, customer or priority, with Jira's own choices; required ones come first, marked *. Fill in what you want and press Enter. They stay filled in for the next task until you go to another page.
 
-If a required one is missing, the panel opens them before adding the task. If Jira asks for more only once it's been sent, the panel asks under the task and remembers it for that epic; for a task in no epic it asks each time, with your last answers filled in. **Keep it here only** is there too. If you delete, move or rename a task before it's been sent, it's created as it is by then, or not at all.
+If a required one is missing, it turns red and the task isn't added yet. If Jira asks for more only once it's been sent, the panel asks under the task and remembers it for that epic; for a task in no epic it asks each time, with your last answers filled in. **Keep it here only** is there too. If you delete, move or rename a task before it's been sent, it's created as it is by then, or not at all.
 
 Your team can see what you create. A task waits, with a small hourglass, while Jira can't be reached. When a request gets no answer, Task Groups looks for the epic or task in Jira before trying again, so nothing is made twice.
 
@@ -80,7 +80,7 @@ Your team can see what you create. A task waits, with a small hourglass, while J
 
 **A task's title** changes in its row: double-click it. Enter saves it in Jira, and the panel shows the new title once Jira has it. If Jira refuses, the old title stays and the panel says why, with what you typed ready to try again.
 
-**Everything else** is in a form. Press the pencil on a task, or E, or the pencil beside the key at the top of an epic's or a task's page: you get the type, the name, who it's assigned to, and the fields your Jira lets you change, filled in with what they hold now. Only what you change is sent. Fields of a kind the panel can't show, such as long descriptions, are listed so you can change them in Jira.
+**Everything else** is in a form that opens right there, under the task or the title of the page. Press the pencil on a task, or E, or the pencil beside the key at the top of an epic's or a task's page: you get the type, the name, who it's assigned to, and the fields your Jira lets you change, filled in with what they hold now. Only what you change is sent. Fields of a kind the panel can't show, such as long descriptions, are listed so you can change them in Jira.
 
 **A task's type** is at the top of the form. Pick another and, if it requires a field the task hasn't filled in, the form asks for it. Jira changes some types in a plain edit; others, often because they have fields of their own, only by moving the task. Task Groups then moves it within its project: its key, its epic and its time stay, and so does its status if the new type has it. That needs Jira's **Move issues** and **Bulk change** permissions; without them nothing is saved and the form says so. An epic stays an epic, a subtask can become only another kind of subtask, and a task with subtasks is left for Jira when moving it could change their type too.
 

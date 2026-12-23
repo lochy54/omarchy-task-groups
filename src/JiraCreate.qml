@@ -144,18 +144,12 @@ Item {
     })
   }
 
-  // For a task Jira wants more about. Its row is drawn again and again, so not
-  // each time.
+  // For a new task, or one Jira wants more about. Those are drawn again and
+  // again, so not each time.
   function needTaskMeta(project, kind, type) {
     var key = metaKey(project, kind, type)
     if (!metas[key] || Date.now() - metasAt[key] > 60000) loadMeta(project, kind, type)
     if (!people[project]) loadPeople(project)
-  }
-
-  // The same for the form under a new task, which shows what was read last until
-  // it's opened.
-  function knowTaskMeta(project, kind, type) {
-    if (!metas[metaKey(project, kind, type)]) loadMeta(project, kind, type)
   }
 
   // The types of a project, for the choice of one. They seldom change.

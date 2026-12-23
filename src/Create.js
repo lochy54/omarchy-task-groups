@@ -286,17 +286,6 @@ function startOf(meta, known) {
   return Object.assign(out, known)
 }
 
-// What's filled in, for one line: "Product: Web · Customer: Acme".
-function summary(fields, values, people) {
-  return fields.filter(function(f) { return !blank(values[f.id]) }).map(function(f) {
-    var from = f.kind === "user" ? people || [] : f.options
-    return f.name + ": " + [].concat(values[f.id]).map(function(v) {
-      var o = from.filter(function(o) { return o.value === v })[0]
-      return Model.cleanLine(o ? o.label : v, 60)
-    }).join(", ")
-  }).join(" · ")
-}
-
 // The ids of the fields still missing, or not filled in right.
 function wrong(fields, values) {
   return fields.filter(function(f) {
