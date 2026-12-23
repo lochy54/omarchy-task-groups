@@ -39,6 +39,9 @@
 //               when it turns a task down
 //   jira-types  a project's types are offered, and a bug is made as a bug, with
 //               the fields that bugs have
+//   jira-loose  a task under No group is made in the project picked, in no epic,
+//               with the time from before; it stays there, and so does its
+//               subtask, while others in no epic don't show
 //   alert       a timer running for hours is told once each time they go by, with
 //               a title that can't pass for markup or an option
 //   update      a newer version is found once and offered, unless turned off; it
@@ -489,6 +492,40 @@ ShellRoot {
         shell.finish(JSON.stringify(seen) === JSON.stringify(["Task,Bug", 1, 1, "fields", 1, "PRJ-81 Task", "PRJ-82 Bug"]) && creates.length === 2
           && creates[0].indexOf('"issuetype":{"id":"10001"}') > 0 && creates[1].indexOf('"issuetype":{"id":"10004"}') > 0 && creates[1].indexOf('"customfield_9":{"id":"90"}') > 0,
           [JSON.stringify(seen), "creates=" + creates.length])
+      }
+    }
+  }
+
+  // ---- jira-loose
+  Timer {
+    property int step: 0
+    property var seen: []
+    interval: 1500
+    repeat: true
+    running: shell.scenario === "jira-loose" && a.ready
+    onTriggered: {
+      switch (step++) {
+      case 0: return a.applySettings(shell.jiraSettings)
+      case 1:
+        var d = Model.forJira(Model.addTask(a.data_, "Call", "", "m1", Date.now()), "m1", null, "PRJ")
+        d = Model.forJira(Model.addTask(d, "Dial", "m1", "s1", Date.now()), "s1")
+        d = Model.toggleTimer(d, "m1", shell.sessionStart)
+        a.apply(Model.toggleTimer(d, "m1", shell.sessionStart + 300000))
+        seen.push(a.data_.pendingWorklogs[0].issueKey)
+        return
+      case 2: return
+      case 3: return a.jira.syncNow()
+      case 4: return
+      case 5:
+        stop()
+        var saved = Model.parse(shell.fileText())
+        var creates = shell.fakeRequests("POST create"), posts = shell.fakeRequests("POST post")
+        saved.tasks.filter(function(t) { return !t.groupId }).forEach(function(t) { seen.push(t.title + " " + (t.jira ? t.jira.key : "-") + (t.parentId ? " in " + t.parentId : "")) })
+        shell.finish(JSON.stringify(seen) === JSON.stringify(["", "Dial PRJ-82 in m1", "Call them PRJ-81"])
+          && creates.length === 2 && creates[0].indexOf('"parent"') < 0 && creates[0].indexOf('"project":{"key":"PRJ"}') > 0 && creates[0].indexOf('"loose":true') > 0
+          && creates[1].indexOf('"parent":{"key":"PRJ-81"}') > 0 && creates[1].indexOf("loose") < 0
+          && posts.length === 1 && posts[0].indexOf("/issue/PRJ-81/worklog") > 0 && posts[0].indexOf('"timeSpentSeconds":300') > 0,
+          [JSON.stringify(seen), "creates=" + creates.length + " worklogs=" + posts.length])
       }
     }
   }

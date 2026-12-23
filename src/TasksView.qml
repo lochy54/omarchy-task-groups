@@ -114,13 +114,33 @@ Item {
   // project and "task" or "subtask".
   readonly property var makes: {
     if (!jira || jiraState === "off" || jiraState === "setup" || searching) return null
-    if (branch) return branch.jira || branch.create ? { project: Jira.project(branch.jira ? branch.jira.key : home.jira.key), kind: "subtask" } : null
+    if (page === "none") return looseInJira && looseProject ? { project: looseProject, kind: "task" } : null
+    if (branch) return branch.jira || branch.create ? { project: Model.projectOf(tasksData, branch), kind: "subtask" } : null
     return group && group.jira ? { project: Jira.project(group.jira.key), kind: "task" } : null
+  }
+  // Under No group, a task is made in Jira only while this is ticked, in this
+  // project: the one picked, or the one most used here.
+  property bool looseInJira: false
+  property string pickedProject: ""
+  property bool projectMissing: false
+  readonly property bool looseOffered: jira !== null && jiraState !== "off" && jiraState !== "setup" && page === "none"
+  readonly property string looseProject: {
+    var all = jira ? jira.creator.projects : []
+    function there(key) { return key !== "" && (all.length === 0 || all.some(function(p) { return p.value === key })) }
+    var usual = Model.usualProject(tasksData)
+    return there(pickedProject) ? pickedProject : there(usual) ? usual : all.length === 1 ? all[0].value : ""
+  }
+  onLooseProjectChanged: if (looseProject) projectMissing = false
+  function setLooseInJira(on) {
+    looseInJira = on
+    projectMissing = false
+    if (on) jira.creator.loadProjects()
+    focusInput()
   }
   // The same for a move being asked about.
   readonly property var asked: {
     var sends = asking && jira ? Model.sendsToJira(tasksData, asking.id, asking.place) : null
-    return sends ? { project: Jira.project(sends.key), kind: Model.find(tasksData.groups, asking.place) ? "task" : "subtask" } : null
+    return sends ? { project: sends.project, kind: Model.find(tasksData.groups, asking.place) ? "task" : "subtask" } : null
   }
   readonly property string wantTypes: !shown ? "" : asked ? asked.project : makes ? makes.project : ""
   onWantTypesChanged: if (wantTypes) jira.creator.needTypes(wantTypes)
@@ -149,7 +169,7 @@ Item {
 
   readonly property var queuedKeys: {
     var keys = {}
-    ;(tasksData.pendingWorklogs || []).forEach(function(w) { if (w.problem === "") keys[w.issueKey] = true })
+    ;(tasksData.pendingWorklogs || []).forEach(function(w) { if (w.problem === "" && w.issueKey) keys[w.issueKey] = true })
     return keys
   }
   readonly property int refusedCount: Jira.unsendable(tasksData).length
@@ -192,6 +212,8 @@ Item {
   function begin() {
     now = Date.now()
     picks = ({})
+    looseInJira = false
+    projectMissing = false
     focusInput()
   }
 
@@ -299,11 +321,16 @@ Item {
   function submit(text) {
     if (text.trim() === "") return false
     if (notes) return save(Model.addNote(tasksData, text, Model.newId(), Date.now()))
+    // Meant for Jira, so not kept here only for want of a project.
+    if (looseOffered && looseInJira && !makes) {
+      projectMissing = true
+      return false
+    }
     status = "todo"
     var id = Model.newId()
     // One typed in an epic's group, or in a task that's in Jira, is made there
     // too: the field says so.
-    return save(Model.forJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id, orderType(makes)))
+    return save(Model.forJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id, orderType(makes), looseOffered && makes ? makes.project : ""))
   }
 
   function retryCreate(id, values) { save(Create.retry(tasksData, id, values)) }
@@ -1143,9 +1170,58 @@ Item {
         elide: Text.ElideRight
         text: root.notes ? root.strings.t("input.note")
           : root.branch ? root.strings.t(root.branch.jira || root.branch.create ? "input.subJira" : "input.sub").arg(Model.cleanLine(root.branch.title, 100))
+          : root.page === "none" && root.makes ? root.strings.t("input.epic").arg(root.makes.project)
           : (root.group ? root.strings.t(root.group.jira ? "input.epic" : "input.in").arg(root.group.name) : root.strings.t("input.task"))
         color: Util.alpha(root.fg, 0.5)
         font: input.font
+      }
+    }
+
+    // Under No group: whether Jira gets it, and in which project.
+    Column {
+      id: loose
+      visible: root.looseOffered && !root.searching
+      anchors.top: inputBox.bottom
+      anchors.topMargin: visible ? Style.space(6) : 0
+      width: parent.width
+      height: visible ? implicitHeight : 0
+      spacing: Style.space(4)
+
+      Flow {
+        width: parent.width
+        spacing: Style.space(8)
+
+        Ui.Button {
+          height: into.visible ? into.height : implicitHeight
+          text: root.strings.t("loose.create")
+          iconText: root.looseInJira ? "󰄲" : "󰄱"
+          iconSize: Style.font.title
+          leftAlign: true
+          foreground: root.looseInJira ? root.accent : root.fg
+          onClicked: root.setLooseInJira(!root.looseInJira)
+        }
+        Ui.SearchableDropdown {
+          id: into
+          visible: root.looseInJira && options.length > 0
+          width: Math.min(parent.width, Style.space(260))
+          showLabel: false
+          options: root.jira ? root.jira.creator.projects : []
+          value: root.looseProject
+          triggerLabel: root.strings.t("field.choose")
+          onChanged: function(v) { root.pickedProject = v }
+        }
+      }
+      Text {
+        readonly property string problem: root.jira ? root.jira.creator.problem : ""
+        visible: text !== ""
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        text: !root.looseInJira ? "" : root.jira && root.jira.creator.projects.length === 0 && problem !== "" ? root.strings.t("create.error." + problem)
+          : root.projectMissing ? root.strings.t("loose.project") : ""
+        color: Commons.Color.urgent
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
       }
     }
 
@@ -1153,7 +1229,7 @@ Item {
     TypePicker {
       id: typePicker
       visible: root.makes !== null && types.length > 0
-      anchors.top: inputBox.bottom
+      anchors.top: loose.bottom
       anchors.topMargin: visible ? Style.space(6) : 0
       width: parent.width
       height: visible ? implicitHeight : 0
@@ -1345,7 +1421,7 @@ Item {
   Item {
     id: footer
     readonly property bool active: root.canUndo || root.running !== null
-    readonly property bool canComment: !root.canUndo && root.running !== null && Model.worklogTarget(root.tasksData, root.running) !== ""
+    readonly property bool canComment: !root.canUndo && root.running !== null && Model.logs(root.tasksData, root.running)
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom

@@ -19,6 +19,7 @@ Item {
   property var types: ({})           // Create.types() by "<project>/task" or "/subtask"
   property var typesAt: ({})         // when each project's were read
   property var metasAt: ({})         // when each was read
+  property var answers: ({})         // what was last filled in for a task, the same way: a start for the next
   property var reading: ({})         // what the form has asked for and waits for
   property int waiting: 0            // reads for the form still to come
   property bool creating: false
@@ -38,6 +39,7 @@ Item {
     people = {}
     metas = {}
     metasAt = {}
+    answers = {}
     types = {}
     typesAt = {}
     reading = {}
@@ -313,7 +315,7 @@ Item {
       // another place it's another request, which starts over.
       function order() {
         var now = Create.order(store.data_, task.id, jira.account)
-        return now && now.parent === first.parent && now.kind === first.kind && now.type === first.type ? now : null
+        return now && now.parent === first.parent && now.project === first.project && now.kind === first.kind && now.type === first.type ? now : null
       }
       function refuse(why, detail) {
         if (store.apply(Create.refused(store.data_, task.id, why, detail))) return next(count + 1)

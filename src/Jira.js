@@ -45,7 +45,8 @@ function cleanToken(text) {
 // The user's epics, and those made here for somebody else: sync() tells them
 // from the others the user created.
 var EPIC_JQL = "(assignee = currentUser() OR creator = currentUser()) AND issuetype = Epic AND statusCategory != Done"
-var TASK_JQL = "assignee = currentUser() AND (parent is not EMPTY OR issuetype in subTaskIssueTypes())"
+// Those in no epic are for the ones made here: see epicOf() and Create.isLoose().
+var TASK_JQL = "assignee = currentUser() AND (parent is not EMPTY OR issuetype in subTaskIssueTypes() OR creator = currentUser())"
   + " AND (statusCategory != Done OR updated >= -14d)"
 var FIELDS = ["summary", "status", "parent", "issuetype", "updated", "assignee"]
 var STATUS_OF = { "new": "todo", "indeterminate": "in_progress", "done": "done" }
@@ -67,6 +68,13 @@ function isSubtask(fields) {
 function epicOf(issue) {
   var parent = issue.fields.parent
   return valid(parent) && isEpic(parent.fields) && category(parent.fields) !== "done" ? parent : null
+}
+
+// Where a task goes: { epic }, null for one made here in no epic. null when
+// it doesn't show.
+function placeFor(issue) {
+  var epic = epicOf(issue)
+  return epic || (!issue.fields.parent && !isEpic(issue.fields) && Create.isLoose(issue)) ? { epic: epic } : null
 }
 
 // The tasks the user's subtasks are in that a search didn't find, being
@@ -104,9 +112,10 @@ function stepName(fields) { return Model.cleanLine(fields.status && fields.statu
 // The project part of an issue key.
 function project(key) { return key.slice(0, key.lastIndexOf("-")) }
 
+// Those whose statuses make an epic's tabs.
 function projects(tasks) {
   var seen = {}
-  ;(tasks || []).forEach(function(t) { if (valid(t)) seen[project(t.key)] = true })
+  ;(tasks || []).forEach(function(t) { if (valid(t) && (isSubtask(t.fields) || epicOf(t))) seen[project(t.key)] = true })
   return Object.keys(seen)
 }
 
@@ -154,6 +163,12 @@ function dropGroups(d, gone, nowMs) {
   d.groups = d.groups.filter(function(g) { return !gone[g.id] })
 }
 
+// The same for what's in no epic.
+function dropLoose(d, nowMs) {
+  takeOut(d, function(t) { return !!t.jira }, nowMs)
+  d.tasks.forEach(function(t) { if (t.create) Model.dropCreate(d, t) })
+}
+
 // After disconnecting: everything from Jira goes. Tasks added by hand stay,
 // and so do worklogs not sent yet, for when the same account connects again.
 function forget(data, nowMs) {
@@ -161,14 +176,14 @@ function forget(data, nowMs) {
   var all = {}
   d.groups.forEach(function(g) { if (g.jira) all[g.id] = true })
   dropGroups(d, all, nowMs)
-  takeOut(d, function(t) { return !!t.jira }, nowMs)
+  dropLoose(d, nowMs)
   d.jiraAccount = null
   d.jiraHidden = 0
   return Model.tidy(d)
 }
 
 // Makes the Jira part of data match a search: epics assigned to the user, and
-// the user's tasks under an epic, with their subtasks. Groups and tasks made by
+// the user's tasks under an epic, or made here in none, with their subtasks. Groups and tasks made by
 // hand are left alone. options.complete is false when Jira didn't send
 // everything: then nothing is removed. options.steps holds projectSteps() by
 // project, and options.parents the issues missingParents() asked for.
@@ -183,7 +198,7 @@ function sync(data, epics, tasks, account, nowMs, options) {
     var old = {}
     d.groups.forEach(function(g) { if (g.jira) old[g.id] = true })
     dropGroups(d, old, nowMs)
-    takeOut(d, function(t) { return !!t.jira }, nowMs)
+    dropLoose(d, nowMs)
   }
   d.jiraAccount = { accountId: account.accountId, displayName: Model.clean(account.displayName, 100), site: account.site }
 
@@ -206,9 +221,11 @@ function sync(data, epics, tasks, account, nowMs, options) {
     var known = Model.find(d.groups, groupIdFor(e.id))
     if (mine || Create.mark(e) !== "" || (known && known.jira && known.jira.own)) want(e, mine, e.fields.updated)
   })
-  // Every task to show, with its epic: those that hold others come first.
+  // Every task to show, with its epic: those that hold others come first. byId
+  // holds placeFor() by issue id.
   var found = [], byId = {}
   function show(t, epic, parentId, holds) {
+    if (!epic) return found.push({ issue: t, epicId: "", parentId: parentId, holder: holds })
     want(epic, false, t.fields.updated)
     var types = steps[project(t.key)] || {}
     var type = t.fields.issuetype ? String(t.fields.issuetype.id) : ""
@@ -217,21 +234,21 @@ function sync(data, epics, tasks, account, nowMs, options) {
   }
   var own = (tasks || []).filter(valid)
   own.forEach(function(t) {
-    var epic = isSubtask(t.fields) ? null : epicOf(t)
-    if (!epic) return
-    byId[String(t.id)] = epic
-    show(t, epic, "", false)
+    var place = isSubtask(t.fields) ? null : placeFor(t)
+    if (!place) return
+    byId[String(t.id)] = place
+    show(t, place.epic, "", false)
   })
   var others = {}
-  ;((options && options.parents) || []).forEach(function(t) { if (valid(t) && epicOf(t)) others[String(t.id)] = t })
+  ;((options && options.parents) || []).forEach(function(t) { if (valid(t) && placeFor(t)) others[String(t.id)] = t })
   own.filter(function(t) { return isSubtask(t.fields) && valid(t.fields.parent) }).forEach(function(t) {
     var id = String(t.fields.parent.id)
     if (!byId[id] && others[id]) {
       var who = others[id].fields.assignee
-      byId[id] = epicOf(others[id])
-      show(others[id], byId[id], "", !who || who.accountId !== account.accountId)
+      byId[id] = placeFor(others[id])
+      show(others[id], byId[id].epic, "", !who || who.accountId !== account.accountId)
     }
-    if (byId[id]) show(t, byId[id], id, false)
+    if (byId[id]) show(t, byId[id].epic, id, false)
   })
   found = found.filter(function(f) { return f.parentId === "" }).concat(found.filter(function(f) { return f.parentId !== "" }))
 
@@ -279,7 +296,7 @@ function sync(data, epics, tasks, account, nowMs, options) {
   var present = {}, hereOf = {}
   found.forEach(function(f) {
     var t = f.issue
-    if (!kept[f.epicId] || (f.parentId !== "" && !hereOf[f.parentId])) return
+    if ((f.epicId !== "" && !kept[f.epicId]) || (f.parentId !== "" && !hereOf[f.parentId])) return
     var task = taskOf(d, t)
     if (task && !task.jira) Create.link(d, task, t, nowMs)
     if (!task) {
@@ -303,7 +320,7 @@ function sync(data, epics, tasks, account, nowMs, options) {
     }
     delete task.jira.since
     task.title = Model.clean(t.fields.summary, Model.MAX_TEXT) || t.key
-    task.groupId = groupIdFor(f.epicId)
+    task.groupId = f.epicId ? groupIdFor(f.epicId) : ""
     Model.withParent(task, hereOf[f.parentId])
     // An issue moved to another project has another key: drafts follow.
     ;[task].concat(Model.childrenOf(d, task.id)).forEach(function(x) {
@@ -311,6 +328,8 @@ function sync(data, epics, tasks, account, nowMs, options) {
     })
     task.jira.key = t.key
     if (t.fields.issuetype) Model.withType(task.jira, t.fields.issuetype.name, Create.lookOf(t.fields.issuetype))
+    // Its parts in the order a file has them, so that nothing seems to change.
+    task.jira = Model.cleanTaskJira(task.jira)
     if (!f.holder) Model.regainDraft(d, task)
     setStep(d, task, { name: stepName(t.fields), status: statusOf(t.fields) }, nowMs)
   })
@@ -411,6 +430,7 @@ function nextToSend(data, nowMs, account) {
     var w = list[i]
     if (w.problem !== "" || !belongs(w, account)) continue
     if (w.sendingSince && nowMs - Date.parse(w.sendingSince) < CLAIM_MS) continue
+    if (!w.issueKey) continue
     // Its task is about to have an issue of its own.
     var task = w.taskId ? Model.find(data.tasks, w.taskId) : null
     if (task && task.create) continue

@@ -50,6 +50,7 @@ Jira is off until you connect it. Open **Settings** at the bottom of the sidebar
 
 - **Your epics become groups**, with the tasks and subtasks assigned to you, under the statuses they have in Jira.
 - **Tick, start or move a task** and its status changes in Jira.
+- **Add a task** to an epic's group and it's created in Jira. Under No group, tick a box to create one in no epic.
 - **Stop a timer** and the time goes on the task as a worklog, with your comment. Nothing is lost while you're offline, and nothing is logged twice.
 - **Your own groups stay yours**: nothing in them is ever sent.
 

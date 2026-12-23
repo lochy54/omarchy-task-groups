@@ -49,13 +49,21 @@ function refused(data, id, problem, detail) {
 }
 
 // Tries again, with these values for the fields Jira asked for. The epic's
-// group remembers them for its next tasks.
+// group remembers them for its next tasks; in no epic, the task does.
 function retry(data, id, values) {
   return update(data, id, function(t, d) {
     t.create = Object.assign(t.create, { attempts: 0, triedAt: null, problem: "", detail: "" })
-    var group = Model.find(d.groups, t.groupId)
-    if (group && group.jira && values) Model.withFill(group.jira, Object.assign({}, group.jira.fill, values))
+    if (!values) return
+    var into = Model.find(d.groups, t.groupId)
+    into = into && into.jira || t.create
+    Model.withFill(into, Object.assign({}, into.fill, values))
   })
+}
+
+// The values known for a waiting task's fields.
+function filled(data, task) {
+  var group = Model.find(data.groups, task.groupId)
+  return (group && group.jira || task.create).fill || {}
 }
 
 // Leaves a task here only, with its subtasks, their time going on the epic.
@@ -69,14 +77,18 @@ function mark(issue) {
   return p && typeof p.id === "string" ? p.id : ""
 }
 
+// Whether it was made here in no epic, to be shown with no group.
+function isLoose(issue) { return mark(issue) !== "" && issue.properties[PROPERTY].loose === true }
+
 function findMade(issues, id) {
   return (issues || []).filter(function(i) { return mark(i) === id && Model.JIRA_KEY.test(i.key) && Model.JIRA_ID.test(i.id) })[0] || null
 }
 
-// What a task is made as, and the key of what it goes in.
+// What a task is made as, in which project, and the key of what it goes in: ""
+// for no epic, or a task not made itself yet.
 function placeOf(data, task) {
   var parent = Model.parentOf(data, task), into = parent || Model.find(data.groups, task.groupId)
-  return { kind: parent ? "subtask" : "task", parent: into && into.jira ? into.jira.key : "" }
+  return { kind: parent ? "subtask" : "task", parent: into && into.jira ? into.jira.key : "", project: Model.projectOf(data, task) }
 }
 
 // The id of the type picked for a task, or "" for the usual one: also when it
@@ -91,12 +103,11 @@ function pickOf(task, project, kind) {
 function order(data, id, account) {
   var t = Model.find(data.tasks, id), c = t && t.create
   if (!account || !c || c.problem !== "" || c.site !== account.site || c.accountId !== account.accountId) return null
-  var place = placeOf(data, t), group = Model.find(data.groups, t.groupId)
-  if (!place.parent) return null
-  var project = place.parent.split("-")[0]
+  var place = placeOf(data, t)
+  if (!place.project || (!place.parent && place.kind === "subtask")) return null
   return {
-    id: id, project: project, kind: place.kind, type: pickOf(t, project, place.kind), parent: place.parent, summary: t.title,
-    assignee: account.accountId, values: group && group.jira && group.jira.fill || {}
+    id: id, project: place.project, kind: place.kind, type: pickOf(t, place.project, place.kind), parent: place.parent, summary: t.title,
+    assignee: account.accountId, values: filled(data, t), loose: !place.parent
   }
 }
 
@@ -105,7 +116,7 @@ function order(data, id, account) {
 function link(d, task, issue, nowMs) {
   var drafts = [task].concat(Model.childrenOf(d, task.id)).filter(function(t) {
     var from = Model.originOf(d, t)
-    return from && t.draftOf && Model.sameOrigin(t.draftOf, from)
+    return from && t.draftOf && Model.follows(t.draftOf, from)
   })
   delete task.create
   task.jira = { key: issue.key, id: String(issue.id), step: "" }
@@ -279,7 +290,7 @@ function wrong(fields, values) {
 }
 
 // The body that makes an issue. what: { id, project, summary, parent,
-// assignee, values }.
+// assignee, values, loose }.
 function issueBody(meta, what) {
   var summary = Model.cleanLine(what.summary, 255)
   var fields = { project: { key: what.project }, issuetype: { id: meta.type }, summary: summary }
@@ -292,7 +303,7 @@ function issueBody(meta, what) {
   })
   // A summary is one line of 255 characters at most.
   if (meta.description && !fields.description && summary !== String(what.summary).trim()) fields.description = Model.richText(what.summary)
-  return { fields: fields, properties: [{ key: PROPERTY, value: { id: what.id } }] }
+  return { fields: fields, properties: [{ key: PROPERTY, value: what.loose ? { id: what.id, loose: true } : { id: what.id } }] }
 }
 
 // Why Jira refused, in its own words.

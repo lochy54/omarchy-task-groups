@@ -103,7 +103,7 @@ function parse(text) {
       unloggedSeconds: Math.min(MAX_SECONDS, Math.max(0, Math.floor(Number(t.unloggedSeconds)) || 0)),
       comment: cleanLine(t.comment, MAX_COMMENT),
       timer: { isRunning: timer.isRunning === true && started !== null && status !== "done", lastStartedAt: started }
-    }), t.folded), t.parentId), cleanTaskJira(t.jira)), t.draftOf, t.held), epics[t.groupId] ? t.create : null)
+    }), t.folded), t.parentId), cleanTaskJira(t.jira)), t.draftOf, t.held), epics[t.groupId] || !known[t.groupId] ? t.create : null)
   })
   data.notes = unique(data.notes, function(n) { return clean(n.text, MAX_TEXT) })
     .map(function(n) { return Object.assign({}, n, { id: cleanId(n.id), text: clean(n.text, MAX_TEXT), createdAt: cleanTime(n.createdAt) }) })
@@ -113,7 +113,7 @@ function parse(text) {
   running.slice(1).forEach(function(t) { stop(null, t, Date.parse(running[0].timer.lastStartedAt)) })
 
   data.pendingWorklogs = unique(data.pendingWorklogs, function(w) {
-    return JIRA_KEY.test(w.issueKey) && cleanTime(w.started) !== null && w.seconds >= 60 && w.seconds <= MAX_SECONDS
+    return (JIRA_KEY.test(w.issueKey) || (w.issueKey === "" && cleanId(w.taskId))) && cleanTime(w.started) !== null && w.seconds >= 60 && w.seconds <= MAX_SECONDS
   }).slice(0, MAX_WORKLOGS).map(function(w) {
     var entry = {
       id: cleanId(w.id), issueKey: w.issueKey, started: w.started, seconds: Math.floor(w.seconds),
@@ -153,7 +153,8 @@ function withParent(task, parentId) {
 }
 
 // Subtasks go one level deep and share their task's group: one that lost its
-// task stands on its own, and isn't made in Jira as something else.
+// task stands on its own, and isn't made in Jira as something else. Nothing
+// waits to be made where it can't be.
 function tidy(d) {
   var byId = {}
   d.tasks.forEach(function(t) { byId[t.id] = t })
@@ -166,6 +167,8 @@ function tidy(d) {
       dropCreate(d, t)
     }
   })
+  d.tasks.forEach(function(t) { if (t.create && !makeable(d, t)) dropCreate(d, t) })
+  placeTime(d)
   return d
 }
 
@@ -177,9 +180,10 @@ function withJira(record, jira) {
 }
 
 // The issue a draft was made on. One that doesn't say (from 1.4.1 or older) is
-// a Jira task's own; any other matches no issue, and is never sent.
+// a Jira task's own; any other matches no issue, and is never sent. An empty
+// key with a site is for an issue still to be made.
 function cleanOrigin(o, task) {
-  if (o && typeof o === "object" && JIRA_KEY.test(o.issueKey))
+  if (o && typeof o === "object" && (JIRA_KEY.test(o.issueKey) || (o.issueKey === "" && !(task && task.jira))))
     return { site: cleanSite(o.site), accountId: cleanAccountId(o.accountId), issueKey: o.issueKey }
   return task && task.jira ? null : { site: "", accountId: "", issueKey: "" }
 }
@@ -202,6 +206,8 @@ function withDrafts(task, draftOf, held) {
 
 // A task still to be made in Jira, for one site and account (see Create.js):
 // attempts and triedAt tell how it's going, problem and detail why it stopped.
+// One in no group says the project, and keeps its own answers to what Jira
+// asks (fill).
 function withCreate(task, c) {
   var type = c && typeof c === "object" ? cleanPick(c.type) : null
   if (c && typeof c === "object" && !task.jira && cleanSite(c.site) && cleanAccountId(c.accountId))
@@ -210,9 +216,14 @@ function withCreate(task, c) {
       triedAt: cleanTime(c.triedAt), problem: ["rejected", "fields", "type"].indexOf(c.problem) >= 0 ? c.problem : "", detail: cleanLine(c.detail, MAX_DETAIL)
     }
   else delete task.create
-  if (type && task.create) task.create.type = type
+  if (!task.create) return task
+  if (type) task.create.type = type
+  if (cleanProject(c.project)) task.create.project = c.project
+  withFill(task.create, c.fill)
   return task
 }
+
+function cleanProject(key) { return typeof key === "string" && JIRA_KEY.test(key + "-1") ? key : "" }
 
 // The issue type picked for a new task: Jira's id, its name and look, and the
 // project and kind it's for, like "PRJ/task".
@@ -237,8 +248,8 @@ function typeOf(task) {
   return task.create && task.create.type ? { name: task.create.type.name, look: task.create.type.look } : null
 }
 
-// What was filled in for an epic, kept for the tasks made in it: a text, or a
-// list of choices, by Jira's field id.
+// What was filled in for an epic, kept for the tasks made in it, or for a task
+// in no epic: a text, or a list of choices, by Jira's field id.
 function withFill(jira, fill) {
   var out = {}
   Object.keys(fill && typeof fill === "object" ? fill : {}).slice(0, 40).forEach(function(k) {
@@ -510,7 +521,10 @@ function editTask(data, id, title) {
 // Its subtasks go with it.
 function removeTask(data, id) {
   if (fromJira(data.tasks, id)) return data
-  return change(data, function(d) { d.tasks = without(d.tasks, id).filter(function(t) { return t.parentId !== id }) })
+  return change(data, function(d) {
+    d.tasks = without(d.tasks, id).filter(function(t) { return t.parentId !== id })
+    placeTime(d)
+  })
 }
 
 // Moves a task of your own, and its subtasks with it, to `place`: see spot().
@@ -522,7 +536,7 @@ function setGroup(data, id, place, nowMs) {
     var task = find(d.tasks, id), to = spot(d, place)
     if (!task || (task.groupId === to.groupId && (task.parentId || "") === to.parentId)) return
     function put(t, parentId) {
-      var running = t.timer.isRunning && worklogTarget(d, t) !== ""
+      var running = t.timer.isRunning && logs(d, t)
       if (running) stop(d, t, nowMs)
       t.groupId = to.groupId
       withParent(t, parentId)
@@ -535,14 +549,22 @@ function setGroup(data, id, place, nowMs) {
   })
 }
 
-// Marks a task of your own in an epic's group as one to make in Jira, with its
-// subtasks. A subtask of a task kept here stays here too.
-function forJira(data, id, type) {
+// Whether a task of the user's own can be made in Jira where it is: in an epic,
+// in a task that's there or will be, or in no group, once it has a project.
+function makeable(d, t) {
+  var parent = parentOf(d, t), group = t.groupId ? find(d.groups, t.groupId) : null
+  if (group && !group.jira) return false
+  if (parent) return !!parent.jira || !!parent.create
+  return !!group || !!(t.create && t.create.project)
+}
+
+// Marks a task of your own as one to make in Jira, with its subtasks: one in an
+// epic's group, or in no group when given a project. A subtask of a task kept
+// here stays here too.
+function forJira(data, id, type, project) {
   var account = data.jiraAccount
   function fits(d, t) {
-    var group = t && t.groupId ? find(d.groups, t.groupId) : null
-    var parent = t ? parentOf(d, t) : null
-    return !!group && !!group.jira && !t.jira && !t.create && (!parent || !!parent.jira || !!parent.create)
+    return !!t && !t.jira && !t.create && (makeable(d, t) || (!t.groupId && !t.parentId && cleanProject(project) !== ""))
   }
   if (!account || !account.site || !fits(data, find(data.tasks, id))) return data
   return change(data, function(d) {
@@ -551,26 +573,42 @@ function forJira(data, id, type) {
     })
     var pick = cleanPick(type), task = find(d.tasks, id)
     if (pick && task.create) task.create.type = pick
+    if (!task.groupId && !task.parentId) task.create.project = project
   })
 }
 
 // What moving a task there would let Jira have, if forJira() came after it:
-// { name, key, subtasks }, the first two of what it goes in. null for nothing.
+// { name, key, project, subtasks }, all but the last of what it goes in, whose
+// key is "" while it isn't made itself. null for nothing.
 function sendsToJira(data, id, place) {
   var into = find(data.groups, place) || find(data.tasks, place)
   if (!into) return null
   var moved = setGroup(data, id, place, 0), sent = forJira(moved, id)
   if (sent === moved) return null
   var task = find(sent.tasks, id), target = parentOf(sent, task) || find(sent.groups, task.groupId)
-  return { name: target.name || target.title, key: worklogTarget(sent, task), subtasks: childrenOf(sent, id).length }
+  return { name: target.name || target.title, key: worklogTarget(sent, task), project: projectOf(sent, task), subtasks: childrenOf(sent, id).length }
 }
 
 // Calls that off, for its subtasks too. Time logged meanwhile goes on the epic
-// after all.
+// after all; in no epic, nowhere.
 function dropCreate(d, task) {
   ;[task].concat(childrenOf(d, task.id)).forEach(function(t) {
     delete t.create
-    ;(d.pendingWorklogs || []).forEach(function(w) { if (w.taskId === t.id) delete w.taskId })
+    ;(d.pendingWorklogs || []).forEach(function(w) { if (w.taskId === t.id && w.issueKey) delete w.taskId })
+  })
+  placeTime(d)
+}
+
+// Finds where time queued with no issue goes, as things are now.
+function placeTime(d) {
+  if (!(d.pendingWorklogs || []).some(function(w) { return !w.issueKey })) return
+  d.pendingWorklogs = d.pendingWorklogs.filter(function(w) {
+    if (w.issueKey) return true
+    var task = find(d.tasks, w.taskId), key = task ? worklogTarget(d, task) : ""
+    w.issueKey = key
+    if (!key) w.taskId = task ? awaited(d, task) : ""
+    else if (!task.create) delete w.taskId
+    return key !== "" || w.taskId !== ""
   })
 }
 
@@ -591,6 +629,34 @@ function worklogTarget(data, task) {
   return group && group.jira ? group.jira.key : ""
 }
 
+// The task whose issue will get this one's time, when there's none to log it on
+// yet: itself, or the task it's in. "" for no such thing.
+function awaited(data, task) {
+  if (worklogTarget(data, task) !== "") return ""
+  if (task.create) return task.id
+  var parent = parentOf(data, task)
+  return parent && parent.create ? parent.id : ""
+}
+
+// Whether a task's time goes to Jira, now or once it's made there.
+function logs(data, task) { return worklogTarget(data, task) !== "" || awaited(data, task) !== "" }
+
+// The project a task's issue is in, or will be. "" when it has none to be in.
+function projectOf(data, task) {
+  var key = worklogTarget(data, task)
+  if (key) return key.slice(0, key.lastIndexOf("-"))
+  var from = parentOf(data, task) || task
+  return from.create && from.create.project || ""
+}
+
+// The project most used here: by the tasks in no epic, or else by the epics.
+function usualProject(data) {
+  var loose = data.tasks.filter(function(t) { return t.jira && !t.groupId && !t.parentId })
+  var keys = (loose.length > 0 ? loose : data.groups.filter(function(g) { return g.jira })).map(function(x) { return x.jira.key.slice(0, x.jira.key.lastIndexOf("-")) })
+  function count(key) { return keys.filter(function(k) { return k === key }).length }
+  return keys.reduce(function(best, key) { return best === "" || count(key) > count(best) ? key : best }, "")
+}
+
 // The address of an issue in the browser, or "".
 function issueUrl(data, key) {
   var site = data.jiraAccount ? data.jiraAccount.site : ""
@@ -603,10 +669,15 @@ function hasDraft(task) { return task.unloggedSeconds > 0 || !!task.comment }
 
 function originOf(data, task) {
   var key = worklogTarget(data, task), account = data.jiraAccount
-  return key ? { site: account ? account.site : "", accountId: account ? account.accountId : "", issueKey: key } : null
+  return key || awaited(data, task) ? { site: account ? account.site : "", accountId: account ? account.accountId : "", issueKey: key } : null
 }
 
 function sameOrigin(a, b) { return !!a.issueKey && a.site === b.site && a.accountId === b.accountId && a.issueKey === b.issueKey }
+
+// The same, or both for an issue still to be made.
+function follows(a, b) {
+  return sameOrigin(a, b) || (a.issueKey === "" && b.issueKey === "" && a.site !== "" && a.site === b.site && a.accountId === b.accountId)
+}
 
 // Before a task's draft is used: one made on another issue is put aside in
 // `held`, and one held for this issue comes back. Outside any epic it just
@@ -617,7 +688,7 @@ function settle(data, task) {
   var held = task.held || []
   if (hasDraft(task)) {
     var from = task.draftOf || (task.jira ? here : cleanOrigin(null, null))
-    if (sameOrigin(from, here)) return
+    if (follows(from, here)) return
     held = held.concat([Object.assign({}, from, { seconds: task.unloggedSeconds, comment: task.comment })])
   }
   var back = held.filter(function(h) { return sameOrigin(h, here) })[0]
@@ -721,8 +792,8 @@ function stop(data, task, nowMs) {
   task.timeSpentSeconds = Math.min(MAX_SECONDS, spent(task, nowMs))
   task.timer = { isRunning: false, lastStartedAt: null }
   if (!data || !running) return
-  var issueKey = worklogTarget(data, task)
-  if (!issueKey) return
+  if (!logs(data, task)) return
+  var issueKey = worklogTarget(data, task), waits = awaited(data, task)
   settle(data, task)
   var origin = originOf(data, task)
   var total = Math.min(MAX_SECONDS, task.timeSpentSeconds - before + (task.unloggedSeconds || 0))
@@ -734,13 +805,13 @@ function stop(data, task, nowMs) {
     return setDraft(task, origin, total, task.comment)
   }
   var entry = {
-    id: issueKey + "@" + started, issueKey: issueKey, started: started, seconds: seconds,
+    id: (issueKey || waits) + "@" + started, issueKey: issueKey, started: started, seconds: seconds,
     attempts: 0, sendingSince: null, problem: "",
     site: origin.site, accountId: origin.accountId,
     comment: task.comment || ""
   }
   // Once the task is made in Jira, its time goes there instead.
-  if (task.create) entry.taskId = task.id
+  if (task.create || waits) entry.taskId = waits || task.id
   data.pendingWorklogs.push(entry)
   setDraft(task, origin, total - seconds, "")
 }
@@ -872,7 +943,7 @@ function tree(data, open) {
   }
   data.groups.concat([{ id: "", name: "", folded: data.looseFolded }]).forEach(function(g) {
     var shown = (tops[g.id] || []).filter(function(t) { return t.id === open || [t].concat(kids[t.id] || []).some(unfinished) })
-    if (g.id === "" && data.groups.length === 0 && shown.length === 0) return
+    if (g.id === "" && data.groups.length === 0 && shown.length === 0 && !data.jiraAccount) return
     out.push({ id: g.id || "none", name: g.name, group: g.id, depth: 0, jira: !!g.jira, holds: shown.length > 0, folded: g.folded === true,
       branch: false, open: 0, more: 0, goes: "" })
     add(g.folded ? shown.filter(function(t) { return t.id === open }) : shown, 1, g.id, g.id || "none")

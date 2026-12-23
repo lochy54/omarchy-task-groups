@@ -3,14 +3,13 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "Create.js" as Create
-import "Jira.js" as Jira
 
 // Why a task couldn't be made in Jira: the fields it wants, or its refusal.
 Column {
   id: root
 
   required property var task
-  required property var group        // the epic's group it's in
+  required property var filled       // the values it has: see Create.filled()
   required property var place        // see Create.placeOf()
   required property var creator      // JiraCreate.qml, or null
   required property var strings
@@ -18,18 +17,21 @@ Column {
   signal keptHere()
 
   readonly property bool asks: task.create.problem === "fields"
-  readonly property string project: place.parent ? Jira.project(place.parent) : ""
+  readonly property string project: place.project
   readonly property string type: Create.pickOf(task, project, place.kind)
-  readonly property var meta: creator ? creator.metas[creator.metaKey(project, place.kind, type)] || null : null
+  readonly property string metaKey: creator ? creator.metaKey(project, place.kind, type) : ""
+  readonly property var meta: creator ? creator.metas[metaKey] || null : null
   readonly property var fields: asks && meta ? meta.fields.filter(function(f) { return f.required }) : []
-  property var values: Object.assign({}, group && group.jira ? group.jira.fill : null)
+  property var values: Object.assign({}, creator ? creator.answers[metaKey] : null, filled)
   property var wrong: []
 
   Component.onCompleted: if (asks && creator && project) creator.needTaskMeta(project, place.kind, type)
 
   function retry() {
     wrong = Create.wrong(fields, values)
-    if (wrong.length === 0) retried(values)
+    if (wrong.length > 0) return
+    if (creator && asks) creator.answers[metaKey] = values
+    retried(values)
   }
 
   spacing: Style.space(6)

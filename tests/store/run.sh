@@ -5,7 +5,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete jira-fields jira-types alert update}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete jira-fields jira-types jira-loose alert update}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
@@ -73,6 +73,18 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
       printf '%s\n' 200 '{"fields":[{"fieldId":"customfield_9","name":"Severity","required":true,"schema":{"type":"option"},"allowedValues":[{"id":"90","value":"High"}]}]}' > "$fake/fields-10004"
       printf '%s\n' 201 '{"id":"81","key":"PRJ-81"}' > "$fake/create.1"
       printf '%s\n' 201 '{"id":"82","key":"PRJ-82"}' > "$fake/create.2"
+    fi
+    # A task in no epic with a subtask, found by the next search beside one made
+    # in Jira itself.
+    if [ "$scenario" = jira-loose ]; then
+      open='"status":{"name":"Da fare","statusCategory":{"key":"new"}}'
+      call='"id":"81","key":"PRJ-81","fields":{"summary":"Call them",'"$open"',"issuetype":{"id":"10001","hierarchyLevel":0}}'
+      printf '%s\n' 201 '{"id":"81","key":"PRJ-81"}' > "$fake/create.1"
+      printf '%s\n' 201 '{"id":"82","key":"PRJ-82"}' > "$fake/create.2"
+      printf '200\n{"issues":[{%s,"properties":{"task-groups":{"id":"m1","loose":true}}},{"id":"82","key":"PRJ-82","fields":{"summary":"Dial",%s,"issuetype":{"id":"10003","subtask":true,"hierarchyLevel":-1},"parent":{%s}}},{"id":"90","key":"PRJ-90","fields":{"summary":"Elsewhere",%s,"issuetype":{"id":"10001","hierarchyLevel":0}}}],"isLast":true}\n' \
+        "$call" "$open" "$call" "$open" > "$fake/tasks.2"
+      cp "$fake/tasks.2" "$fake/tasks.3"
+      cp "$fake/tasks.2" "$fake/tasks.4"
     fi
     # Jira's fields, people and projects change after they were first read, and
     # the second task lacks a field that's required by then.
