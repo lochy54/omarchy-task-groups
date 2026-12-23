@@ -15,6 +15,7 @@ Column {
   signal cancelled()
   signal done()                      // back to the title
   signal popupOpened(var item)       // a menu dropped down from this item
+  signal followed(string url)        // a link to open
 
   readonly property color fg: Commons.Color.popups.text
   readonly property var form: draft.form
@@ -53,6 +54,7 @@ Column {
     creator: root.draft.creator
     onDone: root.done()
     onPopupOpened: function(item) { root.popupOpened(item) }
+    onFollowed: function(url) { root.followed(url) }
 
     Ui.Button {
       visible: root.form !== null

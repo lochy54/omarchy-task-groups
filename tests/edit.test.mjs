@@ -148,6 +148,15 @@ test("changes: only what the user changed is sent", () => {
   assert.deepEqual(plain(E.wrong(f, now({}))), [])
 })
 
+test("dirty: whether closing the form would lose something", () => {
+  const f = E.formOf(TYPED), same = { name: f.name, assignee: f.assignee, values: plain(f.values), type: f.type }
+  assert.equal(E.dirty(f, same), false)
+  assert.equal(E.dirty(f, { ...same, name: "Other" }), true)
+  assert.equal(E.dirty(f, { ...same, name: "" }), true)
+  assert.equal(E.dirty(f, { ...same, type: "5" }), true)
+  assert.equal(E.dirty(f, { ...same, values: { ...same.values, customfield_3: "x" } }), true)
+})
+
 // ---- another type
 
 const TASK = { id: "2", name: "Task", hierarchyLevel: 0 }, FEATURE = { id: "5", name: "Feature", hierarchyLevel: 0 }

@@ -183,6 +183,9 @@ function changes(form, now) {
   return out
 }
 
+// Whether the user has changed anything, right or wrong.
+function dirty(form, now) { return now.name !== form.name || now.type !== form.type || now.assignee !== form.assignee || touched(form, now).length > 0 }
+
 // ---- another type
 
 // What the form asks to make it the type target is about (see Create.meta()),

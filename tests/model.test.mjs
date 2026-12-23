@@ -235,8 +235,10 @@ test("groups keep their colour slot", () => {
 
 test("long lists are shown a page at a time", () => {
   const sections = [{ id: "a", name: "A", tasks: [1, 2, 3] }, { id: "b", name: "B", tasks: [4, 5] }, { id: "c", name: "C", tasks: [6] }]
-  assert.deepEqual(plain(M.capSections(sections, 4)), { sections: [{ id: "a", name: "A", tasks: [1, 2, 3] }, { id: "b", name: "B", tasks: [4] }], hidden: 2 })
+  assert.deepEqual(plain(M.capSections(sections, 4)), { sections: [{ key: "a", id: "a", name: "A", tasks: [1, 2, 3] }, { key: "b", id: "b", name: "B", tasks: [4] }], hidden: 2 })
   assert.equal(M.capSections(sections, 10).hidden, 0)
+  // Those of a status share their id: only the key tells them apart.
+  assert.deepEqual(plain(M.capSections([{ id: "step", name: "To Do", tasks: [1] }, { id: "step", name: "Done", tasks: [2] }], 4)).sections.map(s => s.key), ["step/to do", "step/done"])
 })
 
 test("clock", () => {

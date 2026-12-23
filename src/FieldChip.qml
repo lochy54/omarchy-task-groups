@@ -19,6 +19,7 @@ FocusScope {
   property real room: 0              // how wide the line it's in is
   signal edited(var value)
   signal opened(var menu)            // its menu dropped down
+  signal followed(string url)        // a link to open
   signal done()                      // typed or picked in it, with nothing more to do there
 
   readonly property color fg: Commons.Color.popups.text
@@ -140,6 +141,7 @@ FocusScope {
       onEdited: function(v) { root.edited(v) }
       onPopupOpenChanged: if (popupOpen) root.opened(this)
       onDone: root.done()
+      onFollowed: function(url) { root.followed(url) }
     }
   }
 }

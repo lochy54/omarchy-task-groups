@@ -1080,14 +1080,15 @@ function search(data, query) {
 }
 
 // The first `limit` tasks across sections, and how many more there are. Every
-// row shown is a live item, so a long list is shown a page at a time.
+// row shown is a live item, so a long list is shown a page at a time. key: tells
+// the sections apart, and is the same for the same one later.
 function capSections(sections, limit) {
   var left = limit, hidden = 0, out = []
   sections.forEach(function(s) {
     var shown = s.tasks.slice(0, Math.max(0, left))
     hidden += s.tasks.length - shown.length
     left -= shown.length
-    if (shown.length > 0) out.push({ id: s.id, name: s.name, tasks: shown })
+    if (shown.length > 0) out.push({ key: s.id === "step" ? "step/" + s.name.toLowerCase() : s.id, id: s.id, name: s.name, tasks: shown })
   })
   return { sections: out, hidden: hidden }
 }

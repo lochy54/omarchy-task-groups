@@ -15,6 +15,8 @@ Column {
   required property var strings
   signal retried(var values)
   signal keptHere()
+  signal popupOpened(var item)       // a menu dropped down from this item
+  signal followed(string url)        // a link to open
 
   readonly property bool asks: task.create.problem === "fields"
   readonly property string project: place.project
@@ -29,7 +31,7 @@ Column {
 
   function retry() {
     wrong = Create.wrong(fields, values)
-    if (wrong.length > 0) return
+    if (wrong.length > 0) return chips.enter(wrong[0])
     if (creator && asks) creator.answers[metaKey] = values
     retried(values)
   }
@@ -46,9 +48,12 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
-  FieldForm {
+  IssueChips {
+    id: chips
     width: root.width
     visible: root.fields.length > 0
+    types: []
+    current: ""
     fields: root.fields
     strings: root.strings
     values: root.values
@@ -59,7 +64,10 @@ Column {
       var next = Object.assign({}, root.values)
       next[id] = value
       root.values = next
+      root.wrong = root.wrong.filter(function(w) { return w !== id })
     }
+    onPopupOpened: function(item) { root.popupOpened(item) }
+    onFollowed: function(url) { root.followed(url) }
   }
 
   Row {

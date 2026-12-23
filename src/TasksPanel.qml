@@ -22,7 +22,7 @@ Item {
 
   function close() {
     opened = false
-    view.reset()
+    view.pause()
   }
 
   function toggle() { opened ? close() : open() }

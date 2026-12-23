@@ -20,6 +20,7 @@ Item {
   property real menuWidth: Style.space(field.kind === "link" || field.kind === "text" ? 380 : 240)
   signal edited(var value)
   signal done()                      // picked, or typed with Enter
+  signal followed(string url)        // the link is to be opened
 
   readonly property color fg: Commons.Color.popups.text
   readonly property bool words: field.kind === "words"
@@ -94,36 +95,56 @@ Item {
     contentItem: Column {
       spacing: Style.space(4)
 
-      Ui.TextField {
-        id: typed
+      Row {
         width: parent.width
-        foreground: root.fg
-        maximumLength: root.field.kind === "link" ? 2000 : 250
-        onTextEdited: if (!root.words) root.edited(text)
-        Keys.onPressed: function(event) {
-          if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            event.accepted = true
-            if (!root.words || root.at < 0) root.finish()
-            else if (root.offered[root.at]) root.pick(root.offered[root.at].word)
-          } else if (root.words && (event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
-            event.accepted = true
-            root.at = Math.max(0, Math.min(root.offered.length - 1, root.at + (event.key === Qt.Key_Down ? 1 : -1)))
-            if (root.at >= 0) list.positionViewAtIndex(root.at, ListView.Contain)
+        spacing: Style.space(6)
+
+        Ui.TextField {
+          id: typed
+          width: parent.width - (go.visible ? go.width + parent.spacing : 0)
+          foreground: root.fg
+          maximumLength: root.field.kind === "link" ? 2000 : 250
+          onTextEdited: if (!root.words) root.edited(text)
+          Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+              event.accepted = true
+              if (!root.words || root.at < 0) root.finish()
+              else if (root.offered[root.at]) root.pick(root.offered[root.at].word)
+            } else if (root.words && (event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
+              event.accepted = true
+              root.at = Math.max(0, Math.min(root.offered.length - 1, root.at + (event.key === Qt.Key_Down ? 1 : -1)))
+              if (root.at >= 0) list.positionViewAtIndex(root.at, ListView.Contain)
+            }
+          }
+
+          Text {
+            visible: parent.text === ""
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(10)
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            text: root.words ? root.strings.t("field.search") : ["number", "date", "link"].indexOf(root.field.kind) >= 0 ? root.strings.t("field." + root.field.kind) : root.field.name
+            color: Util.alpha(root.fg, 0.45)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
           }
         }
 
-        Text {
-          visible: parent.text === ""
-          anchors.left: parent.left
-          anchors.leftMargin: Style.space(10)
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          elide: Text.ElideRight
-          text: root.words ? root.strings.t("field.search") : ["number", "date", "link"].indexOf(root.field.kind) >= 0 ? root.strings.t("field." + root.field.kind) : root.field.name
-          color: Util.alpha(root.fg, 0.45)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
+        Ui.Button {
+          id: go
+          readonly property var url: root.field.kind === "link" ? Create.valueFor(root.field, root.value) : null
+          visible: !!url
+          height: typed.height
+          text: root.strings.t("field.open")
+          bordered: true
+          foreground: root.fg
+          fontSize: Style.font.bodySmall
+          onClicked: {
+            popup.close()
+            root.followed(url)
+          }
         }
       }
 

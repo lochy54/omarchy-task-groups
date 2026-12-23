@@ -5,9 +5,10 @@ import qs.Ui as Ui
 import "Create.js" as Create
 import "Model.js" as Model
 
-// A new group, which can also be a new epic in Jira: then it asks for the
-// project, who it's for, and whatever Jira's own form asks.
-Page {
+// A new group, in a line under its name, which is typed where the page's title
+// is. It can also be a new epic in Jira: then it asks for the project, who it's
+// for, and whatever Jira's own form asks.
+Column {
   id: root
 
   required property var store
@@ -15,35 +16,46 @@ Page {
   signal groupWanted(string name)
   signal epicMade(string groupId)
   signal cancelled()
+  signal done()                      // back to the name
+  signal popupOpened(var item)       // a menu dropped down from this item
+  signal followed(string url)        // a link to open
 
   readonly property var creator: store && store.jira ? store.jira.creator : null
   readonly property var account: store && store.jira ? store.jira.account || store.data_.jiraAccount : null
   readonly property color fg: Commons.Color.popups.text
 
+  property string name: ""
   property bool epic: false
   property string project: ""
   property string assignee: ""
   property var values: ({})
   property var wrong: []
   property bool nameWrong: false
+  readonly property bool filled: name.trim() !== ""
   readonly property var meta: creator && project ? creator.metas[project + "/epic"] || null : null
   readonly property var people: creator && project ? creator.people[project] || [] : []
-  readonly property var required_: meta ? meta.fields.filter(function(f) { return f.required }) : []
-  readonly property var optional: meta ? meta.fields.filter(function(f) { return !f.required }) : []
   readonly property bool full: epic && !!store && store.data_.groups.length >= Model.MAX_GROUPS
+  // Everything it asks, the project and who it's for first.
+  readonly property var fields: !epic ? [] : [{ id: "project", name: strings.t("create.project"), kind: "one", required: true, options: projects }]
+    .concat(people.length > 0 ? [{ id: "assignee", name: strings.t("create.assignee"), kind: "user", required: false, options: [] }] : [])
+    .concat(meta ? meta.fields : [])
 
-  function start() {
-    name.text = ""
+  function clear() {
+    name = ""
     epic = false
     values = {}
     wrong = []
     nameWrong = false
-    contentY = 0
-    name.forceActiveFocus()
+  }
+
+  function setName(text) {
+    name = text
+    nameWrong = false
   }
 
   function setEpic(on) {
     epic = on
+    if (!on) name = name.slice(0, 40)
     if (!on || !creator) return
     assignee = account ? account.accountId : ""
     creator.loadProjects()
@@ -56,7 +68,7 @@ Page {
     values = {}
     wrong = []
     assignee = account ? account.accountId : ""
-    creator.loadProject(key)
+    if (key) creator.loadProject(key)
   }
 
   // Jira's usual choices, until the user makes others.
@@ -72,66 +84,47 @@ Page {
   onProjectsChanged: if (epic && project === "" && projects.length === 1) setProject(projects[0].value)
 
   function edit(id, value) {
+    wrong = wrong.filter(function(w) { return w !== id })
+    if (id === "project") return setProject(value)
+    if (id === "assignee") return assignee = value
     var next = Object.assign({}, values)
     next[id] = value
     values = next
-    wrong = wrong.filter(function(w) { return w !== id })
   }
 
   function submit() {
-    var title = name.text.trim()
+    var title = name.trim()
     nameWrong = title === ""
-    if (nameWrong) return name.forceActiveFocus()
+    if (nameWrong) return done()
     if (!epic) return groupWanted(title)
-    if (!creator || creator.creating || !meta || meta.blocked.length > 0 || full) return
-    wrong = Create.wrong(meta.fields, values)
-    if (wrong.length > 0) return
+    if (!creator || creator.creating || full) return
+    if (project === "") wrong = ["project"]
+    else if (!meta || meta.blocked.length > 0) return
+    else wrong = Create.wrong(meta.fields, values)
+    if (wrong.length > 0) return chips.enter(wrong[0])
     // Only what this form asks, in case the project changed.
     var asked = {}
     meta.fields.forEach(function(f) { if (values[f.id] !== undefined) asked[f.id] = values[f.id] })
     creator.createEpic({ name: title, project: project, assignee: assignee, values: asked }, function(id) { root.epicMade(id) })
   }
 
-  // Makes room below a menu that just opened.
-  function reveal(item) {
-    var y = item.mapToItem(contentItem, 0, 0).y
-    if (y - contentY + Style.space(300) > height) contentY = Math.max(0, Math.min(contentHeight - height, y - Style.space(24)))
-  }
-
-  function step(forward) {
-    var from = Window.activeFocusItem
-    var next = from ? from.nextItemInFocusChain(forward) : null
-    for (var p = next; p; p = p.parent) if (p === root) return next.forceActiveFocus()
-    name.forceActiveFocus()
-  }
-  Keys.onTabPressed: step(true)
-  Keys.onBacktabPressed: step(false)
-  Keys.onEscapePressed: cancel()
-
+  function enter() { chips.enter("") }
   function cancel() {
     if (creator) creator.cancelEpic()
+    clear()
     cancelled()
   }
+  Keys.onEscapePressed: cancel()
+
+  spacing: Style.space(6)
 
   component Label: Text {
     width: parent ? parent.width : 0
     textFormat: Text.PlainText
     wrapMode: Text.Wrap
-    color: Util.alpha(root.fg, 0.75)
+    color: Util.alpha(root.fg, 0.6)
     font.family: Style.font.family
     font.pixelSize: Style.font.bodySmall
-  }
-
-  Heading { text: root.strings.t("group.new"); topPadding: Style.space(4) }
-
-  Label { text: root.strings.t("create.name"); color: root.nameWrong ? Commons.Color.urgent : Util.alpha(root.fg, 0.75) }
-  Ui.TextField {
-    id: name
-    width: parent.width
-    maximumLength: root.epic ? 255 : 40
-    foreground: root.fg
-    onAccepted: root.submit()
-    onTextEdited: root.nameWrong = false
   }
 
   Ui.Button {
@@ -140,128 +133,62 @@ Page {
     iconSize: Style.font.title
     leftAlign: true
     foreground: root.epic ? Commons.Color.accent : root.fg
-    onClicked: root.setEpic(!root.epic)
-  }
-  Label {
-    color: Util.alpha(root.fg, 0.6)
-    text: root.strings.t(root.epic ? "create.epic.on" : "create.epic.off")
-  }
-
-  Column {
-    visible: root.epic
-    width: parent.width
-    topPadding: Style.space(6)
-    spacing: Style.space(3)
-
-    Label { text: root.strings.t("create.project") + " *" }
-    Ui.SearchableDropdown {
-      width: parent.width
-      showLabel: false
-      options: root.projects
-      value: root.project
-      triggerLabel: root.strings.t("field.choose")
-      onChanged: function(v) { root.setProject(v) }
-      onPopupOpenChanged: if (popupOpen) root.reveal(this)
+    onClicked: {
+      root.setEpic(!root.epic)
+      root.done()
     }
   }
 
-  Column {
-    visible: root.epic && root.people.length > 0
+  IssueChips {
+    id: chips
     width: parent.width
-    topPadding: Style.space(2)
-    spacing: Style.space(3)
-
-    Label { text: root.strings.t("create.assignee") }
-    Ui.SearchableDropdown {
-      width: parent.width
-      showLabel: false
-      options: root.people
-      value: root.assignee
-      onChanged: function(v) { root.assignee = v }
-      onPopupOpenChanged: if (popupOpen) root.reveal(this)
-    }
-    Label {
-      visible: root.account !== null && root.assignee !== root.account.accountId
-      color: Util.alpha(root.fg, 0.6)
-      text: root.strings.t("create.assignee.other")
-    }
-  }
-
-  FieldForm {
-    visible: root.epic && root.required_.length > 0
-    width: parent.width
-    topPadding: Style.space(2)
-    fields: root.required_
+    types: []
+    current: ""
     strings: root.strings
-    values: root.values
-    wrong: root.wrong
-    people: root.people
     creator: root.creator
+    fields: root.fields
+    values: Object.assign({ project: root.project, assignee: root.assignee }, root.values)
+    people: root.people
+    wrong: root.wrong
     onEdited: function(id, value) { root.edit(id, value) }
-    onPopupOpened: function(item) { root.reveal(item) }
-  }
-
-  Row {
-    width: parent.width
-    topPadding: Style.space(8)
-    spacing: Style.space(8)
+    onDone: root.done()
+    onPopupOpened: function(item) { root.popupOpened(item) }
+    onFollowed: function(url) { root.followed(url) }
 
     Ui.Button {
-      id: go
+      height: Style.space(24)
       text: root.strings.t("create.make")
       bordered: true
-      selected: true
-      enabled: !root.epic || (root.meta !== null && root.creator !== null && !root.creator.creating)
+      enabled: !root.epic || (root.creator !== null && !root.creator.creating)
       opacity: enabled ? 1 : 0.5
       foreground: root.fg
+      fontSize: Style.font.bodySmall
       onClicked: root.submit()
     }
     Ui.Button {
+      height: Style.space(24)
       text: root.strings.t("setup.cancel")
       foreground: Util.alpha(root.fg, 0.75)
+      fontSize: Style.font.bodySmall
       onClicked: root.cancel()
     }
-    Label {
-      readonly property string problem: root.creator ? root.creator.problem : ""
-      readonly property bool bad: problem !== "" || root.full || root.wrong.length > 0 || (root.meta !== null && root.meta.blocked.length > 0)
-      visible: root.epic
-      width: parent.width - x
-      anchors.verticalCenter: go.verticalCenter
-      color: bad ? Commons.Color.urgent : Util.alpha(root.fg, 0.65)
-      text: root.full ? root.strings.t("create.error.full")
-        : root.meta && root.meta.blocked.length > 0 ? root.strings.t("create.blocked").arg(root.meta.blocked.join(", "))
-        : root.wrong.length > 0 ? root.strings.t("create.wrong")
-        : problem !== "" ? root.strings.t("create.error." + problem) + (root.creator.detail ? " " + root.creator.detail : "")
-        : root.creator && root.creator.creating ? root.strings.t("create.creating")
-        : root.creator && root.creator.waiting > 0 ? root.strings.t("move.loading") : ""
-    }
   }
 
-  // What Jira can do without comes after the button.
+  // What it's about, how it's going, or why it can't be made.
   Label {
-    visible: root.epic && root.optional.length > 0
-    topPadding: Style.space(12)
-    font.bold: true
-    text: root.strings.t("create.optional")
-  }
-  FieldForm {
-    visible: root.epic && root.optional.length > 0
-    width: parent.width
-    fields: root.optional
-    strings: root.strings
-    values: root.values
-    wrong: root.wrong
-    people: root.people
-    creator: root.creator
-    onEdited: function(id, value) { root.edit(id, value) }
-    onPopupOpened: function(item) { root.reveal(item) }
+    readonly property string problem: root.epic && root.creator ? root.creator.problem : ""
+    readonly property bool blocked: root.epic && root.meta !== null && root.meta.blocked.length > 0
+    color: root.full || blocked || problem !== "" ? Commons.Color.urgent : Util.alpha(root.fg, 0.6)
+    text: !root.epic ? root.strings.t("create.epic.off")
+      : root.full ? root.strings.t("create.error.full")
+      : blocked ? root.strings.t("create.blocked").arg(root.meta.blocked.join(", "))
+      : problem !== "" ? root.strings.t("create.error." + problem) + (root.creator.detail ? " " + root.creator.detail : "")
+      : root.creator && root.creator.creating ? root.strings.t("create.creating")
+      : root.creator && root.creator.waiting > 0 ? root.strings.t("move.loading")
+      : root.strings.t("create.epic.on")
   }
   Label {
-    visible: root.epic && root.meta !== null && root.meta.later.length > 0
-    color: Util.alpha(root.fg, 0.6)
-    text: visible ? root.strings.t("create.later").arg(root.meta.later.join(", ")) : ""
+    visible: root.epic && root.account !== null && root.people.length > 0 && root.assignee !== root.account.accountId
+    text: root.strings.t("create.assignee.other")
   }
-
-  // Room for the last menus to drop down.
-  Item { visible: root.epic; width: 1; height: Style.space(240) }
 }

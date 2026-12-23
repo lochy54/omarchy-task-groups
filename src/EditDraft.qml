@@ -59,6 +59,9 @@ Item {
     && creator !== null && (creator.types[project + "/subtask"] || []).length > 1
   readonly property bool ready: form !== null && (!retyping || (target !== null && asked.blocked.length === 0 && !shuffles))
 
+  // Closing it would lose something.
+  readonly property bool dirty: issueId !== "" && (form === null ? renamed : Edit.dirty(form, { name: name, type: type, assignee: values.assignee, values: values }))
+
   function open(id) {
     if (!editor) return
     filled = null

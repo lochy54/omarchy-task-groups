@@ -270,13 +270,15 @@ Rectangle {
       onTextChanged: {
         // Jira takes no longer titles.
         if (root.fromJira && length > 255) return remove(255, length)
-        if (root.changing && started) root.view.draft.setName(text)
+        if (started && root.changing) root.view.draft.setName(text)
+        else if (started && root.editing) root.view.typedTitle = { id: root.item.id, text: text }
       }
       property bool started: false
       function start() {
         started = false
         if (!root.editing) return
-        text = root.changing ? root.view.draft.name : root.content
+        var typed = root.view.typedTitle
+        text = root.changing ? root.view.draft.name : typed && typed.id === root.item.id ? typed.text : root.content
         started = true
         // Drawn again, it leaves the focus alone: what was being typed under it
         // mustn't end up here.
@@ -284,6 +286,14 @@ Rectangle {
         forceActiveFocus()
         cursorPosition = length
         if (root.changing) Qt.callLater(function() { root.view.draft.fresh = false })
+      }
+      // The panel is open again.
+      Connections {
+        target: root.editing ? root.view : null
+        function onResumed() {
+          editor.forceActiveFocus()
+          editor.cursorPosition = editor.length
+        }
       }
       Connections {
         target: root.changing ? root.view.draft : null
@@ -470,6 +480,7 @@ Rectangle {
       onDone: editor.forceActiveFocus()
       onCancelled: root.view.closeEditor()
       onPopupOpened: function(item) { root.view.makeRoom(item) }
+      onFollowed: function(url) { root.view.openLink(url) }
     }
   }
 
@@ -549,6 +560,8 @@ Rectangle {
       strings: root.strings
       onRetried: function(values) { root.view.retryCreate(root.item.id, values) }
       onKeptHere: root.view.keepHere(root.item.id)
+      onPopupOpened: function(item) { root.view.makeRoom(item) }
+      onFollowed: function(url) { root.view.openLink(url) }
     }
   }
 }

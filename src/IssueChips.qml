@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 
 // An issue's type and its other fields, all in a line.
@@ -13,9 +14,10 @@ TypePicker {
   signal edited(string id, var value)
   signal done()                      // Tab past the last one, or one was filled in
   signal popupOpened(var item)
+  signal followed(string url)        // a link to open
 
   // One menu at a time.
-  property var menu: null
+  property QtObject menu: null
   function only(next) {
     if (menu && menu !== next) menu.close()
     menu = next
@@ -42,7 +44,7 @@ TypePicker {
 
   Repeater {
     id: chips
-    model: root.fields
+    model: ScriptModel { values: root.fields; objectProp: "id" }
 
     FieldChip {
       required property var modelData
@@ -57,6 +59,7 @@ TypePicker {
       onEdited: function(value) { root.edited(modelData.id, value) }
       onOpened: function(menu) { root.only(menu) }
       onDone: root.done()
+      onFollowed: function(url) { root.followed(url) }
     }
   }
 }

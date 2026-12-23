@@ -2,7 +2,7 @@
 
 Tasks and subtasks in groups you name, with timers, notes and search, one click away in the [Omarchy](https://omarchy.org) bar. Work in Jira Cloud? Your epics and tasks can be there too, and the time you spend goes to Jira for you.
 
-![Task Groups in use: an epic's tasks, a new subtask, a timer with a comment, search, and a new epic](preview.gif)
+![Task Groups in use: an epic's tasks, a new subtask, a timer with a comment, a task changed into a bug, search, and a new epic](preview.gif)
 
 ## Install
 
@@ -25,13 +25,17 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, and updates `git`; Omarchy in
 
 | Search everything | Start an epic from the panel |
 | --- | --- |
-| ![Search results by group, with each task's status](docs/images/search.png) | ![A new group that is also an epic in Jira, with the fields Jira asks for](docs/images/new-epic.png) |
+| ![Search results by group, with each task's status](docs/images/search.png) | ![A new group that is also an epic in Jira, with what Jira asks for in small boxes under its name](docs/images/new-epic.png) |
 
 ## New in 1.9
 
-- **Change a task's type**: a task that turns out to be a bug becomes one with the pencil, which asks for what bugs require.
+- **Everything where it is**: the pencil lets you type a title right in its row, with the type, the fields and who it's assigned to in small boxes under it. A new group or epic is made the same way, with no form to go to.
+- **Change a task's type**: a task that turns out to be a bug becomes one, and the panel asks for what bugs require.
 - **Your own fields on a new task**: the product, the customer or whatever your site added to Jira, right beside its type.
-- **Editing in place**: the pencil lets you type the title right in its row, with type, fields and who it's assigned to in small boxes under it.
+- **Menus with what your team already uses**: a field that holds labels lists the ones in Jira. Search them, or add a new one.
+- **Nothing you type is lost**: the list can change while you type, and if you close the panel halfway, it's still there when you open it again.
+
+<img src="docs/images/edit.png" alt="A task edited in its row: title, type and fields, with the menu of customers already used in Jira open" width="560">
 
 ## New in 1.8
 
@@ -54,7 +58,7 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, and updates `git`; Omarchy in
 - **The running task in the bar**, with its time. In **Settings** you can have the time only, or the icon alone.
 - **A notification when a timer is left running**, after 2 hours unless you choose otherwise.
 - **A Settings page**: what the bar shows, the notification, a larger panel, and connecting Jira, which had a page of its own.
-- **Edit in Jira**: change a task's title in its row, or open the form for the person it's assigned to and your project's fields.
+- **Edit in Jira**: change a task's title, the person it's assigned to and your project's fields.
 - **Delete from Jira**: epics, tasks and subtasks, after the panel has told you what would go with them.
 
 Earlier versions are in the [changelog](CHANGELOG.md).

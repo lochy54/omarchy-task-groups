@@ -32,6 +32,9 @@ Item {
   property string dropView: ""
   property bool namingGroup: false
   property bool renaming: false
+  property bool making: false        // a new group, with Jira on: its name goes where the page's title is
+  property var typedTitle: null      // { id, text }: a title of the user's own being changed
+  signal resumed()                   // open again, with something still to finish
   // Typing what the running session is about: the task it belongs to, so the
   // words never end up on another one.
   property string commentingId: ""
@@ -54,7 +57,7 @@ Item {
   // The Jira issue this page is about, or "".
   readonly property string pageKey: branch ? (branch.jira ? branch.jira.key : "") : group && group.jira ? group.jira.key : ""
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "settings", "new"].indexOf(chosen) >= 0 || group || branch ? chosen : "all"
+  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "settings"].indexOf(chosen) >= 0 || group || branch ? chosen : "all"
   // The sidebar's rows, replaced only when they differ: typing a comment
   // changes the data at every key.
   readonly property var newTree: Model.tree(tasksData, branch ? chosen : "")
@@ -89,7 +92,7 @@ Item {
   // comes back when it's emptied.
   readonly property bool searching: searchField.text.trim() !== ""
   readonly property var found: searching ? Model.search(tasksData, searchField.text) : { groups: [], sections: [], notes: [] }
-  readonly property bool guide: page === "guide" || page === "settings" || page === "new" // without tasks
+  readonly property bool guide: page === "guide" || page === "settings" // without tasks
   readonly property int page_: 100 // rows shown at first, and per "show more"
   property int limit: page_
   // The tabs of this page, and the open one: a page without the tab asked for
@@ -235,26 +238,54 @@ Item {
 
   function begin() {
     now = Date.now()
-    picks = ({})
-    looseInJira = false
     projectMissing = false
-    forgetFields()
-    focusInput()
+    if (input.text.trim() === "") {
+      picks = ({})
+      looseInJira = false
+      forgetFields()
+    }
+    // Jira may have been turned off, or the task may be gone.
+    if (draft.issueId !== "" && (draft.issue === null || draft.progress === null)) draft.close()
+    if (editingId !== "" && titleHere(editingId) === null) editingId = ""
+    if (editingId === "" && draft.issueId === "" && !makingHere) return focusInput()
+    Qt.callLater(function() { root.resumed() })
   }
 
-  function reset() {
-    forgetFields()
-    editingId = ""
+  function titleHere(id) {
+    var task = Model.find(tasksData.tasks, id), note = Model.find(tasksData.notes, id)
+    return task ? task.title : note ? note.text : null
+  }
+
+  // The panel is closing: what's only being looked at goes, and what was typed
+  // and not saved is still there when it opens again.
+  function pause() {
+    closeMenu()
     pickingId = ""
     asking = null
     cursorId = ""
     namingGroup = false
     renaming = false
     commentingId = ""
-    searchField.text = ""
     closeChange()
-    draft.close()
     if (editor) editor.cancelDelete()
+    if (!draft.dirty) draft.close()
+    if (typedTitle === null || typedTitle.text === titleHere(editingId)) stopTyping()
+    if (!newGroup.filled) making = false
+    if (editingId === "" && draft.issueId === "") searchField.text = ""
+  }
+  function stopTyping() {
+    editingId = ""
+    typedTitle = null
+  }
+
+  function reset() {
+    closeMenu()
+    forgetFields()
+    stopTyping()
+    draft.close()
+    making = false
+    newGroup.clear()
+    pause()
   }
 
   function focusInput() {
@@ -262,7 +293,6 @@ Item {
     Qt.callLater(function() {
       if (root.searching) searchField.forceActiveFocus()
       else if (root.page === "settings") settingsView.focusPage()
-      else if (root.page === "new") newGroup.start()
       else (root.guide ? guideView : input).forceActiveFocus()
     })
   }
@@ -327,6 +357,9 @@ Item {
   function openIssue(key) {
     var url = Model.issueUrl(tasksData, key)
     if (!url) return
+    openLink(url)
+  }
+  function openLink(url) {
     Qt.openUrlExternally(url)
     closeRequested()
   }
@@ -528,6 +561,7 @@ Item {
     draft.close()
     if (editor) editor.setTitle(id, null)
     pickingId = ""
+    typedTitle = null
     editingId = id
   }
 
@@ -538,7 +572,7 @@ Item {
   }
 
   function stopEditing() {
-    editingId = ""
+    stopTyping()
     refocus()
   }
 
@@ -585,11 +619,24 @@ Item {
     draft.open(id)
   }
   function closeEditor() {
+    closeMenu()
     draft.close()
     refocus()
   }
   readonly property bool draftingPage: !searching && draft.issueId === page
-  readonly property bool changingPage: draftingPage || (!searching && removalOf(page) !== null)
+  readonly property bool makingHere: making && !searching && !guide
+  readonly property bool changingPage: makingHere || draftingPage || (!searching && removalOf(page) !== null)
+
+  function makeGroup() {
+    if (makingHere) return newName.forceActiveFocus()
+    if (guide || searching) go("all")
+    pickingId = ""
+    stopTyping()
+    draft.close()
+    if (editor) editor.cancelDelete()
+    making = true
+    Qt.callLater(function() { newName.forceActiveFocus() })
+  }
 
   function copy(text) { Quickshell.clipboardText = text }
 
@@ -622,7 +669,13 @@ Item {
 
   // Scrolls a form up when the menu that just opened would end below the panel.
   property real menuRoom: 0          // how far past its end that may go
+  property QtObject openMenu: null
+  function closeMenu() {
+    if (openMenu && openMenu.popupOpen) openMenu.close()
+    openMenu = null
+  }
   function makeRoom(item) {
+    openMenu = item
     var past = item.mapToItem(root, 0, item.height).y + Style.space(250) - root.height
     if (past <= 0) return
     var area = changingPage ? pageChange : flick
@@ -679,6 +732,7 @@ Item {
   Keys.onPressed: function(event) {
     if (event.key === Qt.Key_Escape && root.asking) root.dontMove()
     else if (event.key === Qt.Key_Escape && root.editor && root.editor.removal && !root.editor.removal.going) root.dontDelete()
+    else if (event.key === Qt.Key_Escape && root.makingHere) newGroup.cancel()
     else if (event.key === Qt.Key_Escape && draft.issueId !== "") root.closeEditor()
     else if (event.key === Qt.Key_Escape) root.closeRequested()
     else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier)) root.goNext(-1)
@@ -791,7 +845,7 @@ Item {
           iconSize: Style.font.body
           onClicked: {
             // With Jira on, a new group can be an epic too.
-            if (root.jira && root.jiraState !== "off") return root.go("new")
+            if (root.jira && root.jiraState !== "off") return root.makeGroup()
             root.namingGroup = true
             groupName.forceActiveFocus()
           }
@@ -968,17 +1022,6 @@ Item {
     store: root.store
   }
 
-  NewGroup {
-    id: newGroup
-    visible: root.page === "new"
-    anchors.fill: main
-    store: root.store
-    strings: root.strings
-    onGroupWanted: function(name) { root.go(root.createGroup(name)) }
-    onEpicMade: function(groupId) { if (root.page === "new") root.go(groupId) }
-    onCancelled: root.go("all")
-  }
-
   EditDraft {
     id: draft
     store: root.store
@@ -1004,7 +1047,7 @@ Item {
 
       Text {
         id: heading
-        visible: !rename.visible
+        visible: !rename.visible && !newName.visible
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(implicitWidth, parent.width - summary.width - (groupActions.visible ? groupActions.width : epicKey.visible ? epicKey.width + issueActions.anchors.leftMargin + issueActions.width + Style.space(4) : 0) - Style.space(20))
@@ -1020,7 +1063,7 @@ Item {
       // The key of the epic or the task, where a group of your own has its actions.
       Text {
         id: epicKey
-        visible: root.pageKey !== "" && !rename.visible
+        visible: root.pageKey !== "" && heading.visible
         anchors.left: heading.right
         anchors.leftMargin: Style.space(10)
         anchors.baseline: heading.baseline
@@ -1034,7 +1077,7 @@ Item {
       TypeMark {
         id: pageType
         readonly property var type: root.branch ? Model.typeOf(root.branch) : null
-        look: type && !rename.visible ? type.look : ""
+        look: type && heading.visible ? type.look : ""
         anchors.left: epicKey.right
         anchors.leftMargin: Style.space(8)
         anchors.baseline: heading.baseline
@@ -1087,7 +1130,7 @@ Item {
 
       Row {
         id: groupActions
-        visible: root.group !== null && !root.group.jira && !root.renaming
+        visible: root.group !== null && !root.group.jira && heading.visible
         opacity: headHover.hovered ? 1 : 0.4
         anchors.left: heading.right
         anchors.leftMargin: Style.space(8)
@@ -1116,7 +1159,7 @@ Item {
 
       Ui.TextField {
         id: rename
-        visible: root.renaming || root.draftingPage
+        visible: (root.renaming || root.draftingPage) && !root.makingHere
         anchors.left: parent.left
         anchors.right: summary.left
         anchors.rightMargin: Style.space(12)
@@ -1132,6 +1175,10 @@ Item {
           draft.fresh = false
         }
         onTextEdited: if (drafts) draft.setName(text)
+        Connections {
+          target: root
+          function onResumed() { if (rename.drafts) rename.forceActiveFocus() }
+        }
         Connections {
           target: draft
           function onNameChanged() { if (rename.drafts && rename.text !== draft.name) rename.text = draft.name }
@@ -1152,9 +1199,29 @@ Item {
         }
       }
 
+      Ui.TextField {
+        id: newName
+        visible: root.makingHere
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        maximumLength: newGroup.epic ? 255 : 40
+        foreground: newGroup.nameWrong ? Commons.Color.urgent : root.fg
+        placeholderText: root.strings.t("group.name")
+        text: newGroup.name
+        onTextEdited: newGroup.setName(text)
+        onAccepted: newGroup.submit()
+        Keys.onEscapePressed: newGroup.cancel()
+        Keys.onTabPressed: newGroup.enter()
+        Connections {
+          target: root
+          function onResumed() { if (newName.visible) newName.forceActiveFocus() }
+        }
+      }
+
       Text {
         id: summary
-        visible: root.tally.total > 0
+        visible: root.tally.total > 0 && !root.makingHere
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
@@ -1177,7 +1244,7 @@ Item {
       Rectangle {
         anchors.left: parent.left
         height: parent.height
-        width: root.tally.total > 0 ? parent.width * root.tally.done / root.tally.total : 0
+        width: root.tally.total > 0 && !root.makingHere ? parent.width * root.tally.done / root.tally.total : 0
         color: root.pageTint
         Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
       }
@@ -1202,7 +1269,8 @@ Item {
       font.pixelSize: Style.font.bodySmall
     }
 
-    // Changing the epic or the task this page is about, or deleting it.
+    // Changing the epic or the task this page is about, deleting it, or making
+    // a new group.
     Flickable {
       id: pageChange
       visible: root.changingPage
@@ -1210,7 +1278,7 @@ Item {
       anchors.topMargin: visible ? Style.space(12) : 0
       width: parent.width
       height: visible ? Math.min(contentHeight, main.height * 0.7) : 0
-      contentHeight: pageForm.height
+      contentHeight: root.makingHere ? newGroup.height : pageForm.height
       bottomMargin: root.menuRoom
       clip: true
       boundsBehavior: Flickable.StopAtBounds
@@ -1218,9 +1286,25 @@ Item {
 
       Loader {
         id: pageForm
-        active: root.changingPage
+        active: root.changingPage && !root.makingHere
         width: pageChange.width
         sourceComponent: root.draft.issueId === root.page ? changing : deleting
+      }
+      NewGroup {
+        id: newGroup
+        visible: root.makingHere
+        width: pageChange.width
+        store: root.store
+        strings: root.strings
+        onGroupWanted: function(name) { root.go(root.createGroup(name)) }
+        onEpicMade: function(groupId) { if (root.making) root.go(groupId) }
+        onCancelled: {
+          root.making = false
+          root.refocus()
+        }
+        onDone: newName.forceActiveFocus()
+        onPopupOpened: function(item) { root.makeRoom(item) }
+        onFollowed: function(url) { root.openLink(url) }
       }
       Component {
         id: changing
@@ -1231,6 +1315,7 @@ Item {
           onDone: rename.forceActiveFocus()
           onCancelled: root.closeEditor()
           onPopupOpened: function(item) { root.makeRoom(item) }
+          onFollowed: function(url) { root.openLink(url) }
         }
       }
       Component {
@@ -1371,6 +1456,8 @@ Item {
       wrong: root.fieldsWrong
       onEdited: function(id, value) { root.typeField(id, value) }
       onDone: root.focusInput()
+      onPopupOpened: function(item) { root.openMenu = item }
+      onFollowed: function(url) { root.openLink(url) }
       Keys.onEscapePressed: root.focusInput()
     }
 
@@ -1378,7 +1465,7 @@ Item {
     // on more than one line when they need it.
     Flow {
       id: tabs
-      visible: !root.notes && !root.searching
+      visible: !root.notes && !root.searching && !root.makingHere
       anchors.top: typePicker.bottom
       anchors.topMargin: visible ? Style.space(8) : 0
       width: parent.width
@@ -1424,6 +1511,7 @@ Item {
 
     Flickable {
       id: flick
+      visible: !root.makingHere
       anchors.top: tabs.bottom
       anchors.topMargin: Style.space(8)
       anchors.bottom: parent.bottom
@@ -1462,7 +1550,8 @@ Item {
         }
 
         Repeater {
-          model: root.sections
+          // By id, so that a row being typed in stays when the list changes.
+          model: ScriptModel { values: root.sections; objectProp: "key" }
 
           Column {
             id: section
@@ -1488,7 +1577,7 @@ Item {
             }
 
             Repeater {
-              model: section.modelData.tasks
+              model: ScriptModel { values: section.modelData.tasks; objectProp: "id" }
 
               ItemRow {
                 required property var modelData
@@ -1514,7 +1603,7 @@ Item {
         }
 
         Repeater {
-          model: root.shownNotes
+          model: ScriptModel { values: root.shownNotes; objectProp: "id" }
 
           ItemRow {
             required property var modelData
