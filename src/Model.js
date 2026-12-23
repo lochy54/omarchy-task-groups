@@ -15,7 +15,7 @@ var MAX_WORKLOGS = 500
 var JIRA_KEY = /^[A-Z][A-Z0-9_]*-\d{1,12}$/
 var JIRA_ID = /^\d{1,20}$/
 var JIRA_SITE = /^[a-z0-9][a-z0-9-]*\.atlassian\.net$/
-var MAX_STEPS = 30     // Jira statuses kept for an epic's group, or for no epic
+var MAX_STEPS = 30     // Jira statuses kept for an epic's group
 var MAX_COMMENT = 250
 var MAX_BAR = 24        // characters of a title in the bar
 var MAX_DETAIL = 300   // of what Jira says about a task it refused
@@ -134,17 +134,8 @@ function parse(text) {
     ? { accountId: account.accountId, displayName: clean(account.displayName, 100), site: cleanSite(account.site) } : null
   data.jiraHidden = Math.min(1000, Math.max(0, Math.floor(Number(data.jiraHidden)) || 0))
   data.jiraQueueFull = data.jiraQueueFull === true
-  Object.keys(FOLDS).forEach(function(view) { if (data[FOLDS[view]] !== true) delete data[FOLDS[view]] })
-  withLooseSteps(data, data.looseSteps)
+  if (data.looseFolded !== true) delete data.looseFolded
   return tidy(data)
-}
-
-// The Jira statuses of the tasks in no epic.
-function withLooseSteps(data, steps) {
-  steps = cleanSteps(steps)
-  if (steps.length > 0) data.looseSteps = steps
-  else delete data.looseSteps
-  return data
 }
 
 // Whether a group or a task is folded in the sidebar.
@@ -478,16 +469,13 @@ function removeGroup(data, id) {
   })
 }
 
-// Where the views without a group keep whether they're folded.
-var FOLDS = { noepic: "noEpicFolded", none: "looseFolded" }
-
-// Folds a branch of the tree, or opens it: a group's, a task's, or one of those.
+// Folds a branch of the tree, or opens it: a group's, a task's, or "none".
 function setFolded(data, id, folded) {
   return change(data, function(d) {
     var row = find(d.groups, id) || find(d.tasks, id)
     if (row) withFolded(row, folded)
-    else if (FOLDS[id] && folded) d[FOLDS[id]] = true
-    else if (FOLDS[id]) delete d[FOLDS[id]]
+    else if (id === "none" && folded) d.looseFolded = true
+    else if (id === "none") delete d.looseFolded
   })
 }
 
@@ -918,20 +906,13 @@ function barLabel(task, show, nowMs) {
 // are on.
 function holder(task) { return !!task.jira && task.jira.holder === true }
 
-// The view a task is listed in: its group's id, or "noepic" for what's in Jira,
-// or about to be, in no epic, or "none" for the user's own in no group. A
-// subtask goes with its task.
-function homeOf(data, task) {
-  var top = parentOf(data, task) || task
-  return task.groupId || (top.jira || top.create ? "noepic" : "none")
-}
-
-// A view is "all", one of homeOf()'s, or a task's id for its
+// A view is "all", "none" (ungrouped), a group's id, or a task's for its
 // subtasks. A group shows the subtasks in it too.
 function inView(data, view) {
-  var branch = view !== "all" && !FOLDS[view] && !find(data.groups, view)
+  var branch = view !== "all" && view !== "none" && !find(data.groups, view)
+  var groupId = view === "none" ? "" : view
   return data.tasks.filter(function(t) {
-    return !holder(t) && (view === "all" || (branch ? t.parentId === view : homeOf(data, t) === view))
+    return !holder(t) && (view === "all" || (branch ? t.parentId === view : t.groupId === groupId))
   })
 }
 
@@ -960,14 +941,12 @@ function tree(data, open) {
     if (tasks.length > MAX_BRANCH)
       out.push({ id: "", name: "", group: groupId, depth: depth, jira: false, holds: false, folded: false, branch: false, open: 0, more: tasks.length - MAX_BRANCH, goes: goes })
   }
-  var on = !!data.jiraAccount
-  data.groups.concat(Object.keys(FOLDS).map(function(view) { return { view: view, id: "", name: "", jira: view === "noepic", folded: data[FOLDS[view]] } })).forEach(function(g) {
-    var view = g.view || g.id
-    var shown = (tops[g.id] || []).filter(function(t) { return homeOf(data, t) === view &&  (t.id === open || [t].concat(kids[t.id] || []).some(unfinished)) })
-    if (g.view && shown.length === 0 && !on && (view === "noepic" || data.groups.length === 0)) return
-    out.push({ id: view, name: g.name, group: g.id, depth: 0, jira: !!g.jira, holds: shown.length > 0, folded: g.folded === true,
+  data.groups.concat([{ id: "", name: "", folded: data.looseFolded }]).forEach(function(g) {
+    var shown = (tops[g.id] || []).filter(function(t) { return t.id === open || [t].concat(kids[t.id] || []).some(unfinished) })
+    if (g.id === "" && data.groups.length === 0 && shown.length === 0 && !data.jiraAccount) return
+    out.push({ id: g.id || "none", name: g.name, group: g.id, depth: 0, jira: !!g.jira, holds: shown.length > 0, folded: g.folded === true,
       branch: false, open: 0, more: 0, goes: "" })
-    add(g.folded ? shown.filter(function(t) { return t.id === open }) : shown, 1, g.id, view)
+    add(g.folded ? shown.filter(function(t) { return t.id === open }) : shown, 1, g.id, g.id || "none")
   })
   return out
 }
@@ -980,15 +959,14 @@ function tally(data, view) {
 
 function tabId(step) { return step.name ? step.status + ":" + step.name.toLowerCase() : step.status }
 
-// The tabs of a view: To do, In progress and Done, or in an epic's group, and
-// for Jira tasks in none, the statuses they have in Jira. A tab without a name is one of the three.
+// The tabs of a view: To do, In progress and Done, or in an epic's group the
+// statuses its tasks have in Jira. A tab without a name is one of the three.
 function tabs(data, view) {
   var task = find(data.groups, view) ? null : find(data.tasks, view)
   var group = find(data.groups, task ? task.groupId : view)
   var steps = []
-  var loose = (task ? homeOf(data, task) : view) === "noepic"
-  if (loose || (group && group.jira)) {
-    steps = cleanSteps(((loose ? data.looseSteps : group.jira.steps) || []).concat(inView(data, loose ? "noepic" : group.id)
+  if (group && group.jira) {
+    steps = cleanSteps((group.jira.steps || []).concat(inView(data, group.id)
       .filter(function(t) { return t.jira && t.jira.step })
       .map(function(t) { return { name: t.jira.step, status: t.status } })))
   }
@@ -1044,11 +1022,33 @@ function under(data, view, tabs, task) {
   return tabs ? tabOf(tabs, parent) === tabOf(tabs, task) : parent.status === task.status
 }
 
-// "all" is split by group; any other view is one section.
+// Tasks in no group by their status in Jira: first the ones Jira hasn't yet
+// ("waiting"), then a "step" for each status, then the user's own ("here"). A
+// subtask stays with its task. Only the user's own make one plain list.
+function byStep(data, tasks) {
+  var steps = {}, waiting = [], here = [], at = {}
+  tasks.forEach(function(t) {
+    var list = (t.parentId && at[t.parentId]) || null
+    if (!list) {
+      var step = t.jira ? t.jira.step : ""
+      if (step) list = (steps[step.toLowerCase()] = steps[step.toLowerCase()] || { name: step, tasks: [] }).tasks
+      else list = t.jira || t.create ? waiting : here
+    }
+    at[t.id] = list
+    list.push(t)
+  })
+  var named = Object.keys(steps).sort(function(a, b) { return a.localeCompare(b) }).map(function(k) { return { id: "step", name: steps[k].name, tasks: steps[k].tasks } })
+  if (named.length === 0 && waiting.length === 0) return [{ id: "none", name: "", tasks: tasks }]
+  return [{ id: "waiting", name: "", tasks: waiting }].concat(named, { id: "here", name: "", tasks: here }).filter(function(s) { return s.tasks.length > 0 })
+}
+
+// "all" is split by group, and no group by status in Jira; any other view is
+// one section.
 function sections(data, view, status, tabs) {
+  if (view === "none") return byStep(data, tasksIn(data, view, status, tabs))
   if (view !== "all") return [{ id: view, name: "", tasks: tasksIn(data, view, status, tabs) }]
   return data.groups.map(function(g) { return { id: g.id, name: g.name, tasks: tasksIn(data, g.id, status) } })
-    .concat(Object.keys(FOLDS).map(function(v) { return { id: v, name: "", tasks: tasksIn(data, v, status) } }))
+    .concat([{ id: "none", name: "", tasks: tasksIn(data, "none", status) }])
     .filter(function(s) { return s.tasks.length > 0 })
 }
 
@@ -1067,8 +1067,8 @@ function search(data, query) {
   tasks = tasks.filter(function(t) { return t.status !== "done" }).concat(tasks.filter(function(t) { return t.status === "done" }))
   return {
     groups: data.groups.filter(function(g) { return fits(g.name, g.jira) }),
-    sections: data.groups.concat(Object.keys(FOLDS).map(function(v) { return { id: v, name: "" } })).map(function(g) {
-      return { id: g.id, name: g.name, tasks: tasks.filter(function(t) { return homeOf(data, t) === g.id }) }
+    sections: data.groups.concat([{ id: "", name: "" }]).map(function(g) {
+      return { id: g.id || "none", name: g.name, tasks: tasks.filter(function(t) { return t.groupId === g.id }) }
     }).filter(function(s) { return s.tasks.length > 0 }),
     notes: data.notes.filter(function(n) { return fits(n.text) })
   }

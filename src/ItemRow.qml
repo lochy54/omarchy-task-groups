@@ -36,8 +36,8 @@ Rectangle {
   // A status change on its way to Jira, and the choice of one below the row.
   readonly property bool moving: fromJira && view.jira !== null && view.jira.moving(item.id)
   readonly property var change: fromJira ? view.changeOf(item.id) : null
-  // The task's status in Jira, where the tab doesn't already say it.
-  readonly property string step: fromJira && (view.page === "all" || view.searching) ? item.jira.step : ""
+  // The task's status in Jira, where neither the tab nor a heading says it.
+  readonly property string step: fromJira && (view.page === "all" || view.searching || (view.page === "none" && nested) || (view.branch !== null && view.home === null)) ? item.jira.step : ""
   // Its issue type, or the one it's about to have.
   readonly property var type: note ? null : Model.typeOf(item)
   // Being made in Jira, or why it wasn't.

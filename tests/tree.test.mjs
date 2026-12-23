@@ -152,7 +152,7 @@ test("a subtask shows even when its task and epic are somebody else's", () => {
   const d = sync(M.empty(), [], [icon], [cart])
   assert.deepEqual(plain(d.groups).map(g => [g.name, g.jira.mine]), [["Shop", false]])
   // The task is only a branch of the tree: not the user's to time or count.
-  assert.deepEqual(plain(M.tree(d, "")).map(r => r.name), ["Shop", "Cart", "Icon", "", ""])
+  assert.deepEqual(plain(M.tree(d, "")).map(r => r.name), ["Shop", "Cart", "Icon", ""])
   for (const view of ["all", "jira-2"]) assert.deepEqual(names(M.inView(d, view)), ["Icon"])
   assert.deepEqual(names(M.tasksIn(d, "jira-21", "todo")), ["Icon"])
   assert.equal(M.under(d, "jira-2", null, find(d, "jira-22")), false)

@@ -23,7 +23,7 @@ Item {
   property var settings: ({})
   signal closeRequested()
 
-  property string chosen: "all"      // "all" | "noepic" | "none" | "notes" | "guide" | "settings" | a group's id, or a task's for its subtasks
+  property string chosen: "all"      // "all" | "none" | "notes" | "guide" | "settings" | a group's id, or a task's for its subtasks
   property string editingId: ""
   property string pickingId: ""
   property var asking: null          // { id, place }: a move that would send a task to Jira
@@ -54,7 +54,7 @@ Item {
   // The Jira issue this page is about, or "".
   readonly property string pageKey: branch ? (branch.jira ? branch.jira.key : "") : group && group.jira ? group.jira.key : ""
   // Falls back to "all" if the chosen group was deleted on another monitor.
-  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "settings", "new"].indexOf(chosen) >= 0 || (chosen === "noepic" && tasksData.jiraAccount) || (chosen === "edit" && editIssue.issue) || group || branch ? chosen : "all"
+  readonly property string page: searching ? "search" : ["all", "none", "notes", "guide", "settings", "new"].indexOf(chosen) >= 0 || (chosen === "edit" && editIssue.issue) || group || branch ? chosen : "all"
   // The sidebar's rows, replaced only when they differ: typing a comment
   // changes the data at every key.
   readonly property var newTree: Model.tree(tasksData, branch ? chosen : "")
@@ -114,21 +114,16 @@ Item {
   // project and "task" or "subtask".
   readonly property var makes: {
     if (!jira || jiraState === "off" || jiraState === "setup" || searching) return null
-    if (looseHere) return looseToJira && looseProject ? { project: looseProject, kind: "task" } : null
+    if (page === "none") return looseInJira && looseProject ? { project: looseProject, kind: "task" } : null
     if (branch) return branch.jira || branch.create ? { project: Model.projectOf(tasksData, branch), kind: "subtask" } : null
     return group && group.jira ? { project: Jira.project(group.jira.key), kind: "task" } : null
   }
-  // A task typed under No epic is made in Jira, and one under No group only
-  // while this is ticked: in the project picked, or the one most used here.
+  // Under No group, a task is made in Jira only while this is ticked, in this
+  // project: the one picked, or the one most used here.
   property bool looseInJira: false
   property string pickedProject: ""
   property bool projectMissing: false
-  readonly property bool looseHere: jira !== null && jiraState !== "off" && jiraState !== "setup" && (page === "none" || page === "noepic")
-  readonly property bool looseToJira: looseHere && (page === "noepic" || looseInJira)
-  onLooseToJiraChanged: {
-    projectMissing = false
-    if (looseToJira) jira.creator.loadProjects()
-  }
+  readonly property bool looseOffered: jira !== null && jiraState !== "off" && jiraState !== "setup" && page === "none"
   readonly property string looseProject: {
     var all = jira ? jira.creator.projects : []
     function there(key) { return key !== "" && (all.length === 0 || all.some(function(p) { return p.value === key })) }
@@ -138,6 +133,8 @@ Item {
   onLooseProjectChanged: if (looseProject) projectMissing = false
   function setLooseInJira(on) {
     looseInJira = on
+    projectMissing = false
+    if (on) jira.creator.loadProjects()
     focusInput()
   }
   // The same for a move being asked about.
@@ -217,7 +214,6 @@ Item {
     picks = ({})
     looseInJira = false
     projectMissing = false
-    if (looseToJira) jira.creator.loadProjects()
     focusInput()
   }
 
@@ -269,10 +265,10 @@ Item {
     var task = Model.find(tasksData.tasks, row.id)
     if (!task) return
     reset()
-    chosen = task.parentId || Model.homeOf(tasksData, task)
+    chosen = task.parentId || task.groupId || "none"
     var tabs = Model.tabs(tasksData, chosen)
     status = Model.tabOf(tabs, task)
-    var at = Model.tasksIn(tasksData, chosen, status, tabs).findIndex(function(t) { return t.id === row.id })
+    var at = Model.sections(tasksData, chosen, status, tabs).reduce(function(all, s) { return all.concat(s.tasks) }, []).findIndex(function(t) { return t.id === row.id })
     limit = Math.max(page_, at + 1)
     flick.contentY = 0
     // Once its row is there, so that it scrolls into view.
@@ -326,7 +322,7 @@ Item {
     if (text.trim() === "") return false
     if (notes) return save(Model.addNote(tasksData, text, Model.newId(), Date.now()))
     // Meant for Jira, so not kept here only for want of a project.
-    if ((looseToJira || page === "noepic") && !makes) {
+    if (looseOffered && looseInJira && !makes) {
       projectMissing = true
       return false
     }
@@ -334,13 +330,7 @@ Item {
     var id = Model.newId()
     // One typed in an epic's group, or in a task that's in Jira, is made there
     // too: the field says so.
-    var saved = save(Model.forJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id, orderType(makes), looseToJira ? makes.project : ""))
-    // It isn't one of the user's own any more, so follow it to its page.
-    if (saved && page === "none" && looseToJira) {
-      go("noepic")
-      looseInJira = false
-    }
-    return saved
+    return save(Model.forJira(Model.addTask(tasksData, text, group || branch ? page : "", id, Date.now()), id, orderType(makes), looseOffered && makes ? makes.project : ""))
   }
 
   function retryCreate(id, values) { save(Create.retry(tasksData, id, values)) }
@@ -418,7 +408,7 @@ Item {
 
   // Where a task of your own can go: a group, or a task that holds others.
   function placesFor(id) {
-    return Model.tree(tasksData, "").filter(function(r) { return ["none", "noepic"].indexOf(r.id) < 0 && (r.depth === 0 || r.branch) && Model.accepts(tasksData, r.id, id) })
+    return Model.tree(tasksData, "").filter(function(r) { return r.id !== "none" && (r.depth === 0 || r.branch) && Model.accepts(tasksData, r.id, id) })
   }
 
   // place: a group's id, a task's, or "" for no group. A task written to stay
@@ -478,7 +468,7 @@ Item {
   }
 
   function setFolded(id, folded) {
-    if (folded && branch && Model.homeOf(tasksData, branch) === id) go(id)
+    if (folded && branch && (branch.groupId || "none") === id) go(id)
     save(Model.setFolded(tasksData, id, folded))
   }
 
@@ -774,8 +764,8 @@ Item {
             view: modelData.id
             width: side.width
             label: modelData.more > 0 ? root.strings.tn("list.more", modelData.more).arg(Commons.I18n.formatNumber(modelData.more, 0))
-              : modelData.name || root.strings.t("view." + modelData.id)
-            drops: modelData.more === 0 && modelData.id !== "noepic"
+              : modelData.name || root.strings.t("view.none")
+            drops: modelData.more === 0
             depth: modelData.depth
             gutter: root.foldable ? Style.space(12) : 0
             foldable: modelData.holds
@@ -1180,17 +1170,17 @@ Item {
         elide: Text.ElideRight
         text: root.notes ? root.strings.t("input.note")
           : root.branch ? root.strings.t(root.branch.jira || root.branch.create ? "input.subJira" : "input.sub").arg(Model.cleanLine(root.branch.title, 100))
-          : root.looseHere && root.makes ? root.strings.t("input.epic").arg(root.makes.project)
+          : root.page === "none" && root.makes ? root.strings.t("input.epic").arg(root.makes.project)
           : (root.group ? root.strings.t(root.group.jira ? "input.epic" : "input.in").arg(root.group.name) : root.strings.t("input.task"))
         color: Util.alpha(root.fg, 0.5)
         font: input.font
       }
     }
 
-    // With no group: whether Jira gets it, and in which project.
+    // Under No group: whether Jira gets it, and in which project.
     Column {
       id: loose
-      visible: root.looseHere
+      visible: root.looseOffered && !root.searching
       anchors.top: inputBox.bottom
       anchors.topMargin: visible ? Style.space(6) : 0
       width: parent.width
@@ -1201,19 +1191,7 @@ Item {
         width: parent.width
         spacing: Style.space(8)
 
-        Text {
-          visible: root.page === "noepic" && into.visible
-          height: into.height
-          leftPadding: Style.space(2)
-          verticalAlignment: Text.AlignVCenter
-          textFormat: Text.PlainText
-          text: root.strings.t("create.project")
-          color: Util.alpha(root.fg, 0.55)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-        }
         Ui.Button {
-          visible: root.page === "none"
           height: into.visible ? into.height : implicitHeight
           text: root.strings.t("loose.create")
           iconText: root.looseInJira ? "󰄲" : "󰄱"
@@ -1224,7 +1202,7 @@ Item {
         }
         Ui.SearchableDropdown {
           id: into
-          visible: root.looseToJira && options.length > 0
+          visible: root.looseInJira && options.length > 0
           width: Math.min(parent.width, Style.space(260))
           showLabel: false
           options: root.jira ? root.jira.creator.projects : []
@@ -1239,7 +1217,7 @@ Item {
         width: parent.width
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
-        text: !root.looseToJira ? "" : root.jira && root.jira.creator.projects.length === 0 && problem !== "" ? root.strings.t("create.error." + problem)
+        text: !root.looseInJira ? "" : root.jira && root.jira.creator.projects.length === 0 && problem !== "" ? root.strings.t("create.error." + problem)
           : root.projectMissing ? root.strings.t("loose.project") : ""
         color: Commons.Color.urgent
         font.family: Style.font.family
@@ -1265,7 +1243,7 @@ Item {
       }
     }
 
-    // Three equal tabs, or as many as the tasks here have statuses in Jira,
+    // Three equal tabs, or as many as an epic's tasks have statuses in Jira,
     // on more than one line when they need it.
     Flow {
       id: tabs
@@ -1362,14 +1340,15 @@ Item {
             spacing: Style.space(2)
 
             Text {
-              visible: (root.page === "all" || root.searching) && (root.tasksData.groups.length > 0 || root.tasksData.jiraAccount !== null)
+              readonly property bool step: ["waiting", "step", "here"].indexOf(section.modelData.id) >= 0
+              visible: step || ((root.page === "all" || root.searching) && root.tasksData.groups.length > 0)
               leftPadding: Style.space(10)
               topPadding: section.index > 0 ? Style.space(14) : Style.space(6)
               bottomPadding: Style.space(4)
               width: parent.width
               elide: Text.ElideRight
               textFormat: Text.PlainText
-              text: section.modelData.name || (root.page === "all" || root.searching ? root.strings.t("view." + section.modelData.id) : "")
+              text: section.modelData.name || root.strings.t(step ? "section." + section.modelData.id : "view.none")
               color: root.tint(section.modelData.id)
               font.family: Style.font.family
               font.pixelSize: Style.font.bodySmall

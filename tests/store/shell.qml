@@ -578,7 +578,7 @@ ShellRoot {
         var task = Model.find(Model.parse(shell.fileText()).tasks, "m1")
         var asked = shell.fakeRequests("POST bulk"), creates = shell.fakeRequests("POST create"), posts = shell.fakeRequests("POST post")
         var good = asked.length === 1 && asked[0].indexOf('"issueIdsOrKeys":["21"]') > 0
-          && shell.seen.tree === "Website>Header>Shop>Cart>Icon>>" && shell.seen.shown === "Header,Icon"
+          && shell.seen.tree === "Website>Header>Shop>Cart>Icon>" && shell.seen.shown === "Header,Icon"
           && creates.length === 1 && creates[0].indexOf('"parent":{"key":"PRJ-11"}') > 0 && creates[0].indexOf('"issuetype":{"id":"10003"}') > 0
           && posts.length === 1 && posts[0].indexOf("/issue/PRJ-70/worklog") > 0
           && task.parentId === "jira-11" && !!task.jira && task.jira.key === "PRJ-70"
