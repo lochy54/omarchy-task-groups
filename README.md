@@ -2,7 +2,7 @@
 
 Tasks and subtasks in groups you name, with timers, notes and search, one click away in the [Omarchy](https://omarchy.org) bar. Work in Jira Cloud? Your epics and tasks can be there too, and the time you spend goes to Jira for you.
 
-![Task Groups in use: an epic's tasks, a new subtask, a timer with a comment, a task changed into a bug, search, and a new epic](preview.gif)
+![Task Groups in use: an epic's tasks, a new subtask, a timer with a comment, a task changed into a bug, search, a new epic, and the same tasks on a phone](preview.gif)
 
 ## Install
 
