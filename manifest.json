@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "lochy.task-groups",
   "name": "Task Groups",
-  "version": "1.9.0",
+  "version": "2.0.0",
   "author": "lochy",
   "license": "MIT",
   "description": "Tasks and subtasks in named groups, with notes, search and timers that show in the bar. Optionally works with Jira Cloud: your epics and tasks with their real statuses, created, edited and deleted from the panel, and your time logged for you.",
@@ -25,6 +25,8 @@
       "timerAlert": "2 hours",
       "panelSize": "Normal",
       "updates": "On",
+      "phone": "Off",
+      "phoneTitles": "On",
       "jira": "Off",
       "jiraSite": "",
       "jiraEmail": ""
@@ -76,6 +78,28 @@
         ],
         "defaultValue": "On",
         "description": "Asks GitHub for a newer version when you open the panel, at most once an hour, and offers it once the Marketplace has verified it. Nothing is installed until you press Update."
+      },
+      {
+        "key": "phone",
+        "type": "enum",
+        "label": "Phone",
+        "options": [
+          "Off",
+          "On"
+        ],
+        "defaultValue": "Off",
+        "description": "When On, a phone you link from Settings in the panel shows your open tasks and can time, complete and add them. Everything goes encrypted through public Nostr relays."
+      },
+      {
+        "key": "phoneTitles",
+        "type": "enum",
+        "label": "Titles from Jira on the phone",
+        "options": [
+          "On",
+          "Off"
+        ],
+        "defaultValue": "On",
+        "description": "When Off, the phone gets only the codes of what's in Jira, like PRJ-11."
       },
       {
         "key": "jira",

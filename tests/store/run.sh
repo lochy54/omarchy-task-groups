@@ -5,11 +5,14 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete jira-fields jira-types jira-retype jira-cancel jira-loose alert update}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete jira-fields jira-types jira-retype jira-cancel jira-loose jira-phone alert update}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
     "$here/../../src/Jira.qml" "$here/../../src/Jira.js" "$here/../../src/JiraCreate.qml" "$here/../../src/Create.js" "$here/../../src/JiraEdit.qml" "$here/../../src/Edit.js" "$here/../../src/TimerAlert.qml" "$here/../../src/Updates.qml" "$here/../../src/Updates.js" "$work/config/"
+  cp "$here/../../src/Phone.qml" "$here/../../src/Phone.js" "$work/config/"
+  # In place of what talks to the phone: it writes down what it's told.
+  cp "$here/phone_stub.py" "$work/config/phone_link.py"
   # What TimerAlert needs: the shell's Commons, the texts, and a stand-in for
   # the command that notifies, which writes down what it was given.
   ln -s "${OMARCHY_PATH:-/usr/share/omarchy}/shell/Commons" "$work/config/Commons"
@@ -154,7 +157,7 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
     mkdir -m 700 "$work/data/omarchy-task-groups"
     flock "$work/data/omarchy-task-groups/tasks.lock" sleep 4 &
   fi
-  out=$(PATH="$work/bin:$PATH" TG_TOLD="$work/told" TG_INSTALL="$work/bin/install-version" TG_I18N="$work/i18n" TG_SCENARIO=$scenario TG_JIRA_FAKE=$fake XDG_CONFIG_HOME="$work/confighome" XDG_DATA_HOME="$work/data" \
+  out=$(PATH="$work/bin:$PATH" TG_PHONE="$work/phone" TG_TOLD="$work/told" TG_INSTALL="$work/bin/install-version" TG_I18N="$work/i18n" TG_SCENARIO=$scenario TG_JIRA_FAKE=$fake XDG_CONFIG_HOME="$work/confighome" XDG_DATA_HOME="$work/data" \
     timeout 60 qs -p "$work/config" 2>&1)
   echo "$scenario:"
   printf '%s\n' "$out" | grep -E 'qml.*: |ERROR' | sed 's/^.*qml[^:]*: /  /'
@@ -163,6 +166,10 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
     token="$work/confighome/omarchy-task-groups/jira-token"
     echo "  token file: mode $(stat -c %a "$token"), files beside it: $(($(ls -A "$(dirname "$token")" | wc -l) - 1))"
     [ "$(stat -c %a "$token")" = 600 ] && [ "$(cat "$token")" = pasted-test-token-9876543210 ] || status=1
+  fi
+  if [ "$scenario" = jira-phone ]; then
+    echo "  key left behind: $(ls "$work/confighome/omarchy-task-groups" | grep -c phone-key)"
+    [ ! -e "$work/confighome/omarchy-task-groups/phone-key" ] || status=1
   fi
   if [ "$scenario" = update ]; then
     sleep 3

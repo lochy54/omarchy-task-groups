@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0 (not released)
+
+- **Your phone**: link one from Settings by scanning a code, with nothing to install, and start, stop, complete and add tasks from anywhere. What you do while the computer is off is carried out when it's back, with the right times. Messages are encrypted; it's off until you link a phone. See [Task Groups on your phone](docs/phone.md).
+
 ## 1.9.0 (2026-12-23)
 
 - Change the type of a task or subtask from Jira, such as a task that is really a bug, with the pencil. If the new type requires a field the task doesn't have, it asks for it. Where Jira changes the type only by moving the task, Task Groups does that, in the same project and the same epic, if you have Jira's permission.

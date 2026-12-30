@@ -47,6 +47,9 @@
 //   jira-loose  a task under No group is made in the project picked, in no epic,
 //               with the time from before; it stays there, with its subtask and
 //               the others in no epic
+//   jira-phone  a phone is linked with a key only the user can read; a session from
+//               it, whose end comes first, is logged once, a status that Jira
+//               offers several of is picked there, and unlinking leaves nothing
 //   alert       a timer running for hours is told once each time they go by, with
 //               a title that can't pass for markup or an option
 //   update      the newer version the Marketplace verified is found once and
@@ -764,6 +767,90 @@ ShellRoot {
           && puts.length === 3 && puts[0].indexOf('/issue/11 {"fields":{"issuetype":{"id":"10005"}}}') > 0 && puts[1].indexOf('{"fields":{"customfield_3":["acme"]}}') > 0
           && moves.length === 2 && moves[1].indexOf('"PRJ,10004,1":{"issueIdsOrKeys":["11"]') > 0 && moves[1].indexOf('"inferFieldDefaults":true') > 0 && !a.jira.busy
         shell.finish(good, [JSON.stringify(s) + " puts=" + puts.length + " moves=" + moves.length + " busy=" + a.jira.busy])
+      }
+    }
+  }
+
+  // ---- jira-phone: the helper is a stand-in that writes down what it's told.
+  FileView { id: phoneLog; path: Quickshell.env("TG_PHONE"); blockAllReads: true; printErrors: false }
+  Process { id: keyMode; stdout: StdioCollector { id: keyModeText } }
+  Timer {
+    interval: 200
+    repeat: true
+    running: shell.scenario === "jira-phone" && a.ready
+    property string stage: "start"
+    property var seen: ({})
+    property double from: Date.now() - 600000
+    property int ticks: 0
+    function told() {
+      phoneLog.reload()
+      return phoneLog.text().split("\n").filter(function(l) { return l }).map(function(l) { return JSON.parse(l) })
+    }
+    function list() {
+      var all = told()
+      return all.length > 1 ? all[all.length - 1].state : null
+    }
+    function press(c) { a.phone.heard(JSON.stringify({ command: c })) }
+    onTriggered: {
+      var p = a.phone, now = list()
+      if (++ticks > 200) {
+        stop()
+        return shell.finish(false, ["stuck at " + stage, JSON.stringify(seen), JSON.stringify(now)])
+      }
+      if (stage === "start") {
+        a.applySettings(shell.jiraSettings)
+        stage = "synced"
+      } else if (stage === "synced") {
+        if (a.jira.state !== "ok" || a.jira.busy) return
+        seen.quiet = told().length
+        stage = "linking"
+        p.link(function(ok) {
+          seen.key = ok && p.key.length
+          keyMode.command = ["stat", "-c", "%a", p.keyPath]
+          keyMode.running = true
+          a.applySettings(Object.assign({ phone: "On" }, shell.jiraSettings))
+          stage = "linked"
+        })
+      } else if (stage === "linked") {
+        if (!now || !now.types || !now.types.PRJ || keyMode.running) return
+        seen.mode = keyModeText.text.trim()
+        seen.seed = told()[0].seed === p.key
+        seen.shown = now.tasks.map(function(t) { return t.key + " " + t.title }).join()
+        // The end of the session gets here first, and twice.
+        var end = { id: "command-2", after: "command-1", "do": "stop", task: "jira-11", at: from + 300000, comment: "On the train" }
+        press(end)
+        press(end)
+        stage = "end first"
+      } else if (stage === "end first") {
+        press({ id: "command-1", "do": "start", task: "jira-11", at: from })
+        stage = "session"
+      } else if (stage === "session") {
+        if (!now.choose || a.jira.busy) return
+        seen.posts = shell.fakeRequests("POST post").length
+        seen.confirmed = now.seen.map(function(s) { return s.join(":") }).join()
+        seen.spent = now.tasks[0].ms
+        seen.offered = now.choose.options.length
+        press({ id: "command-3", "do": "status", task: "jira-11", at: Date.now(), option: now.choose.options[1].id })
+        stage = "status"
+      } else if (stage === "status") {
+        if (now.choose || a.jira.busy || Model.find(a.data_.tasks, "jira-11").status !== "in_progress") return
+        seen.step = Model.find(a.data_.tasks, "jira-11").jira.step
+        a.applySettings(Object.assign({}, a.settings, { phoneTitles: "Off" }))
+        stage = "codes"
+      } else if (stage === "codes") {
+        if (now.tasks[0].title !== "") return
+        seen.codes = JSON.stringify(now).indexOf("Header") < 0
+        p.unlink()
+        stage = "unlinking"
+      } else if (stage === "unlinking") {
+        if (p.key !== "") return
+        seen.last = JSON.stringify(now.unlinked) + (now.tasks === undefined)
+        stage = "unlinked"
+        ticks = 190
+      } else if (ticks > 196) {
+        stop()
+        var want = { quiet: 0, key: 43, mode: "600", seed: true, shown: "PRJ-11 Header", posts: 1, confirmed: "command-1:ok,command-2:ok", spent: 300000, offered: 3, step: "In revisione", codes: true, last: "truetrue" }
+        shell.finish(JSON.stringify(seen) === JSON.stringify(want), [JSON.stringify(seen)])
       }
     }
   }

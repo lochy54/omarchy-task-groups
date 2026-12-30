@@ -99,6 +99,15 @@ Page {
     text: root.strings.t("setup.wrong.settings")
   }
 
+  PhoneView {
+    width: parent.width
+    visible: phone !== null
+    phone: root.store && root.store.phone ? root.store.phone : null
+    strings: root.strings
+    settings: root.settings
+    saveSettings: root.saveSettings
+  }
+
   JiraView {
     id: jiraView
     onAskingChanged: if (asking && editing) formShown.start()

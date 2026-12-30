@@ -24,6 +24,7 @@ var FILL_KEY = /^[A-Za-z][A-Za-z0-9_]{0,60}$/
 var FILL_VALUE = /^[A-Za-z0-9_:.-]{1,128}$/
 var MAX_HELD = 10      // drafts for other issues kept on a task
 var MAX_BRANCH = 30    // tasks listed under a group in the sidebar
+var MAX_SEEN = 200      // commands from the phone remembered
 var MAX_DRAFTS = 500   // drafts of Jira tasks no longer here
 
 function newId() {
@@ -135,7 +136,18 @@ function parse(text) {
   data.jiraHidden = Math.min(1000, Math.max(0, Math.floor(Number(data.jiraHidden)) || 0))
   data.jiraQueueFull = data.jiraQueueFull === true
   if (data.looseFolded !== true) delete data.looseFolded
+  withSeen(data, raw.phone)
   return tidy(data)
+}
+
+// The commands from the phone already carried out, oldest first: { id, how }.
+// They're saved with what they changed, so that none counts twice.
+function withSeen(data, seen) {
+  seen = unique(Array.isArray(seen) ? seen : [], function(s) { return typeof s.how === "string" })
+    .map(function(s) { return { id: cleanId(s.id), how: s.how.slice(0, 10) } }).slice(-MAX_SEEN)
+  if (seen.length > 0) data.phone = seen
+  else delete data.phone
+  return data
 }
 
 // Whether a group or a task is folded in the sidebar.
@@ -391,6 +403,7 @@ function merge(base, local, remote) {
   result.notes = mergeEntities(base.notes, local.notes, remote.notes)
   result.pendingWorklogs = mergeEntities(base.pendingWorklogs, local.pendingWorklogs, remote.pendingWorklogs)
   result.jiraDrafts = mergeEntities(base.jiraDrafts, local.jiraDrafts, remote.jiraDrafts)
+  withSeen(result, mergeEntities(base.phone, local.phone, remote.phone))
 
   // Each side may have started a timer: the later start wins.
   var running = result.tasks.filter(function(t) { return t.timer.isRunning })
