@@ -5,12 +5,12 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 status=0
-for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete jira-fields jira-types jira-retype jira-cancel jira-loose jira-phone alert update}; do
+for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-auth jira-move jira-switch jira-setup jira-start jira-create jira-epic jira-now jira-tree jira-full jira-odd jira-meant jira-edit jira-delete jira-fields jira-types jira-retype jira-cancel jira-loose jira-phone jira-desk alert update}; do
   work=$(mktemp -d)
   mkdir "$work/config" "$work/data"
   cp "$here/shell.qml" "$here/../../src/Store.qml" "$here/../../src/Model.js" \
     "$here/../../src/Jira.qml" "$here/../../src/Jira.js" "$here/../../src/JiraCreate.qml" "$here/../../src/Create.js" "$here/../../src/JiraEdit.qml" "$here/../../src/Edit.js" "$here/../../src/TimerAlert.qml" "$here/../../src/Updates.qml" "$here/../../src/Updates.js" "$work/config/"
-  cp "$here/../../src/Phone.qml" "$here/../../src/Phone.js" "$work/config/"
+  cp "$here/../../src/Phone.qml" "$here/../../src/Phone.js" "$here/../../src/PhoneDesk.qml" "$here/../../src/EditDraft.qml" "$work/config/"
   # In place of what talks to the phone: it writes down what it's told.
   cp "$here/phone_stub.py" "$work/config/phone_link.py"
   # What TimerAlert needs: the shell's Commons, the texts, and a stand-in for
@@ -71,6 +71,17 @@ for scenario in ${TG_ONLY:-race fail large merge jira jira-send jira-retry jira-
         echo 404 > "$fake/about.5"
         echo TIMEOUT > "$fake/delete.1"
       fi
+    fi
+    # The same from a phone.
+    if [ "$scenario" = jira-desk ]; then
+      echo 204 > "$fake/edit"
+      echo 204 > "$fake/delete"
+      printf '%s\n' 200 '{"id":"1","key":"PRJ-1","fields":{"summary":"Website","assignee":{"accountId":"acc-1","displayName":"Luca"},"customfield_1":{"id":"10","value":"Web"}},"editmeta":{"fields":{"summary":{"name":"Summary","required":true,"schema":{"type":"string","system":"summary"},"operations":["set"]},"assignee":{"name":"Assignee","schema":{"type":"user","system":"assignee"},"operations":["set"]},"customfield_1":{"name":"Product","schema":{"type":"option"},"operations":["set"],"allowedValues":[{"id":"10","value":"Web"},{"id":"11","value":"App"}]}}}}' > "$fake/form"
+      printf '%s\n' 200 '{"permissions":{"DELETE_ISSUES":{"havePermission":true}}}' > "$fake/may"
+      printf '%s\n' 200 '{"id":"11","key":"PRJ-11","fields":{"summary":"Pay","subtasks":[{"id":"30","key":"PRJ-30"},{"id":"31","key":"PRJ-31"}]}}' > "$fake/about"
+      printf '%s\n' 200 '{"id":"11","key":"PRJ-11","fields":{"summary":"Pay","subtasks":[{"id":"30","key":"PRJ-30"}]}}' > "$fake/about.1"
+      printf '%s\n' 201 '{"id":"81","key":"PRJ-81"}' > "$fake/create.1"
+      printf '%s\n' 201 '{"id":"82","key":"PRJ-82"}' > "$fake/create.2"
     fi
     # A project with bugs, which have a field of their own.
     if [ "$scenario" = jira-types ]; then

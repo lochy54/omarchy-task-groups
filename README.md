@@ -21,7 +21,7 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, and updates `git`; Omarchy in
 - **Search** through tasks, subtasks, groups and notes, finished ones too.
 - **Notes** you can copy with a click.
 - **Undo** for anything you delete, except from Jira, and [keys](#keys) for what you do most.
-- **Your phone, if you want it**: scan a code to [use your tasks and timer from anywhere](docs/phone.md), with nothing to install.
+- **Your phone, if you want it**: scan a code to [do everything the panel does from anywhere](docs/phone.md), with nothing to install.
 - **Jira Cloud, if you want it**: see below.
 
 | Search everything | Start an epic from the panel |
@@ -111,7 +111,7 @@ The button only shows for a version the [Omarchy Marketplace](https://plugins.om
 - **Your tasks are kept on your computer**, in `~/.local/share/omarchy-task-groups/tasks.json`.
 - **Updates**: when you open the panel, at most once an hour, it asks GitHub for this repository's versions (`git ls-remote`). Only when there's a newer one, it reads the Marketplace's public catalog (`https://plugins.omarchy.org/catalog.json`) to see which commit is verified, and when you press the button, it gets that commit from GitHub. It sends nothing about you or your tasks, and you can turn it off in Settings.
 - **Jira**: only with Jira on, it contacts `https://<your site>.atlassian.net`: [every request is listed here](docs/jira.md#what-it-asks-jira).
-- **Phone**: only once you link one, your open tasks go through four public relays, encrypted with a key that is only in the code you scan. [What goes where](docs/phone.md#privacy).
+- **Phone**: only once you link one, your tasks and notes go through four public relays, encrypted with a key that is only in the code you scan. [What goes where](docs/phone.md#privacy).
 - **Your token** is kept in `~/.config/omarchy-task-groups/jira-token`, readable only by you. It's never written to a log or to Omarchy's settings, and never appears in a process list.
 
 The plugin's service owns the tasks file, and the bar on every monitor shares it. Every save is a read-modify-write under a lock (`tasks.lock`, next to the file), so a writer never replaces a version it hasn't read. The file is read by a helper process, never by blocking the shell. If a save fails (a full disk, a read-only folder), your changes stay in the panel, a message says so, and saving is retried every few seconds.

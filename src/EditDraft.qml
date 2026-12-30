@@ -15,8 +15,8 @@ Item {
   signal closed()
   signal refused(string fieldId)     // not saved: this field isn't filled in right
 
-  readonly property var editor: store && store.jira ? store.jira.editor : null
-  readonly property var creator: store && store.jira ? store.jira.creator : null
+  property var editor: store && store.jira ? store.jira.editor : null
+  property var creator: store && store.jira ? store.jira.creator : null
   readonly property var account: store && store.jira ? store.jira.account : null
   readonly property var issue: store && issueId !== "" ? Edit.issueOf(store.data_, issueId) : null
   // See JiraEdit.qml: null once it's saved.

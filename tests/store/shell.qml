@@ -50,6 +50,9 @@
 //   jira-phone  a phone is linked with a key only the user can read; a session from
 //               it, whose end comes first, is logged once, a status that Jira
 //               offers several of is picked there, and unlinking leaves nothing
+//   jira-desk   from a phone, a task is made in no epic, an epic made and edited
+//               and a task deleted, each once: not for an old message sent
+//               again, nor after a yes to a question that has changed since
 //   alert       a timer running for hours is told once each time they go by, with
 //               a title that can't pass for markup or an option
 //   update      the newer version the Marketplace verified is found once and
@@ -788,7 +791,8 @@ ShellRoot {
     }
     function list() {
       var all = told()
-      return all.length > 1 ? all[all.length - 1].state : null
+      all = all.filter(function(m) { return m.name === "state" })
+      return all.length > 0 ? all[all.length - 1].state : null
     }
     function press(c) { a.phone.heard(JSON.stringify({ command: c })) }
     onTriggered: {
@@ -812,7 +816,7 @@ ShellRoot {
           stage = "linked"
         })
       } else if (stage === "linked") {
-        if (!now || !now.types || !now.types.PRJ || keyMode.running) return
+        if (!now || !now.types || !now.types["PRJ/task"] || keyMode.running) return
         seen.mode = keyModeText.text.trim()
         seen.seed = told()[0].seed === p.key
         seen.shown = now.tasks.map(function(t) { return t.key + " " + t.title }).join()
@@ -850,6 +854,125 @@ ShellRoot {
       } else if (ticks > 196) {
         stop()
         var want = { quiet: 0, key: 43, mode: "600", seed: true, shown: "PRJ-11 Header", posts: 1, confirmed: "command-1:ok,command-2:ok", spent: 300000, offered: 3, step: "In revisione", codes: true, last: "truetrue" }
+        shell.finish(JSON.stringify(seen) === JSON.stringify(want), [JSON.stringify(seen)])
+      }
+    }
+  }
+
+  // ---- jira-desk: said is the phone's last message, sent again until answered.
+  Timer {
+    interval: 150
+    repeat: true
+    running: shell.scenario === "jira-desk" && a.ready
+    property string stage: "start"
+    property var said: null
+    property string pass: ""
+    property var seen: ({})
+    property int ticks: 0
+    function count(kind) { return shell.fakeRequests(kind).length }
+    function body(kind) { return shell.fakeRequests(kind).pop().replace(/^[^{]*/, "") }
+    function answers() {
+      phoneLog.reload()
+      return phoneLog.text().split("\n").filter(function(l) { return l.indexOf("{\"say\"") === 0 }).map(function(l) { return JSON.parse(l).say.answer })
+    }
+    function say(more) {
+      said = Object.assign({}, said, { act: "", step: said.step + 1, pass: pass }, more)
+      press()
+    }
+    function open(q, more) {
+      said = Object.assign({ "do": "talk", q: q, step: 1 }, more)
+      press()
+    }
+    function press() { a.phone.heard(JSON.stringify({ talk: said })) }
+    onTriggered: {
+      if (++ticks > 260) {
+        stop()
+        return shell.finish(false, ["stuck at " + stage, JSON.stringify(seen), JSON.stringify(answers().pop())])
+      }
+      if (stage === "start") {
+        a.applySettings(shell.jiraSettings)
+        a.phone.link(function() { a.applySettings(Object.assign({ phone: "On" }, shell.jiraSettings)) })
+        stage = "linked"
+        return
+      }
+      if (stage === "linked") {
+        if (a.jira.state !== "ok" || a.jira.busy || !a.phone.connected) return
+        open("question-0", { step: 4, what: "delete", id: "jira-11", act: "delete", about: 1 })
+        stage = "lost"
+        return
+      }
+      var all = answers(), got = all[all.length - 1]
+      if (!got || got.q !== said.q || got.step !== said.step || got.busy || a.jira.busy) return
+      if (got.pass) pass = got.pass
+      if (stage === "lost") {
+        seen.lost = got.lost === true
+        open("question-1", { what: "new", place: "" })
+        stage = "loose"
+      } else if (stage === "loose") {
+        if (!got.ready) return
+        seen.loose = got.project + " " + got.kind + " " + got.projects.length
+        a.phone.heard(JSON.stringify({ command: { id: "command-1", "do": "add", at: Date.now(), title: "Renew", place: "", project: got.project, type: got.types[0], fill: {} } }))
+        stage = "made"
+      } else if (stage === "made") {
+        if (!(Model.find(a.data_.tasks, "command-1") || {}).jira) return
+        seen.made = body("POST create").indexOf("parent") < 0
+        open("question-2", { what: "edit", id: "jira-1" })
+        stage = "form"
+      } else if (stage === "form") {
+        if (!got.fields) return
+        seen.form = got.name + " " + got.values.customfield_1
+        // An old message sent again by a relay has another pass.
+        a.phone.heard(JSON.stringify({ talk: Object.assign({}, said, { step: 2, pass: "old", act: "save", name: "Hacked" }) }))
+        say({ act: "save", name: "Site", values: { customfield_1: "11", customfield_77: "x" } })
+        press()
+        stage = "saved"
+      } else if (stage === "saved") {
+        if (!got.done) return
+        press()
+        seen.edit = count("PUT edit") + body("PUT edit") + Model.find(a.data_.groups, "jira-1").name
+        open("question-3", { what: "delete", id: "jira-11" })
+        stage = "asked"
+      } else if (stage === "asked") {
+        if (!got.about) return
+        seen.about = got.about.number + ":" + got.about.many
+        say({ act: "delete", about: 1 })
+        stage = "news"
+      } else if (stage === "news") {
+        if (!got.news) return
+        seen.news = got.about.number + ":" + got.about.many + ":" + count("DELETE delete")
+        press()
+        say({ act: "delete", about: 1 })
+        stage = "old yes"
+      } else if (stage === "old yes") {
+        seen.old = count("DELETE delete")
+        say({ act: "delete", about: 2 })
+        stage = "gone"
+      } else if (stage === "gone") {
+        if (!got.done) return
+        seen.gone = count("DELETE delete") + ":" + (Model.find(a.data_.tasks, "jira-11") === null)
+        open("question-4", { what: "epic" })
+        stage = "epic"
+      } else if (stage === "epic") {
+        if (!got.ready) return
+        say({ act: "make", name: "Shop", values: {} })
+        stage = "epic wrong"
+      } else if (stage === "epic wrong") {
+        seen.wrong = got.wrong.join()
+        say({ act: "make", name: "Shop", values: { customfield_1: "10" } })
+        stage = "epic made"
+      } else if (stage === "epic made") {
+        if (!got.done) return
+        press()
+        seen.epic = count("POST create") + ":" + (Model.find(a.data_.groups, "jira-82") || {}).name
+        a.applySettings(Object.assign({}, a.settings, { phoneTitles: "Off" }))
+        open("question-5", { what: "edit", id: "jira-1" })
+        stage = "codes"
+      } else if (stage === "codes") {
+        if (!got.fields) return
+        seen.codes = got.hidden === true && JSON.stringify(got).indexOf("Site") < 0
+        stop()
+        var want = { lost: true, loose: "PRJ task 1", made: true, form: "Website 10", edit: "1" + JSON.stringify({ fields: { summary: "Site", customfield_1: { id: "11" } } }) + "Site",
+          about: "1:1", news: "2:2:0", old: 0, gone: "1:true", wrong: "customfield_1", epic: "2:Shop", codes: true }
         shell.finish(JSON.stringify(seen) === JSON.stringify(want), [JSON.stringify(seen)])
       }
     }

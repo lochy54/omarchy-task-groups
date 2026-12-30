@@ -91,6 +91,42 @@ class Helper(unittest.TestCase):
         self.assertEqual(p.wait(3), 0)
         p.stdout.close()
 
+    def test_a_talk_goes_both_ways_and_each_list_is_left_again(self):
+        got, back = [], threading.Event()
+
+        def act(k, visit):
+            k.sendall(frame(json.dumps(["EVENT", "all", event({"do": "talk", "q": "one"}, kind=20078)]).encode()))
+            k.settimeout(3)
+            try:
+                while len(got) < (4 if visit == 1 else 6):
+                    head = k.recv(2, socket.MSG_WAITALL)
+                    n = head[1] & 127
+                    if n == 126:
+                        n = struct.unpack(">H", k.recv(2, socket.MSG_WAITALL))[0]
+                    mask, body = k.recv(4, socket.MSG_WAITALL), k.recv(n, socket.MSG_WAITALL)
+                    m = json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(body)))
+                    if m[0] == "EVENT":
+                        key = hashlib.sha256(SEED + b"phone").digest()
+                        text = json.loads(c.decrypt(m[1]["content"], c.conversation_key(key, bytes.fromhex(m[1]["pubkey"]))))
+                        got.append((m[1]["kind"], m[1]["tags"][:1], text))
+            except (OSError, IndexError):
+                pass
+            k.close()
+            if visit == 2:
+                back.set()
+        p = start(Relay(act).url)
+        self.assertEqual([json.loads(p.stdout.readline()) for _ in range(2)], [{"relays": 1}, {"talk": {"do": "talk", "q": "one"}}])
+        now = int(time.time())
+        for m in ({"state": {"notes": []}, "at": now, "name": "rest"}, {"state": {"tasks": []}, "at": now, "name": "state"}, {"say": {"answer": 1}}, {"say": {"answer": 2}}):
+            p.stdin.write(json.dumps(m) + "\n")
+        p.stdin.flush()
+        self.assertTrue(back.wait(8))
+        rest, state = (30078, [["d", "rest"]], {"notes": []}), (30078, [["d", "state"]], {"tasks": []})
+        self.assertEqual(got, [rest, state, (20078, [], {"answer": 1}), (20078, [], {"answer": 2}), rest, state])
+        p.stdin.close()
+        p.wait(3)
+        p.stdout.close()
+
     def test_no_plain_connection_leaves_this_computer(self):
         for url in ("ws://example.com", "http://example.com", "file:///etc/passwd"):
             with self.assertRaises(l.Closed):

@@ -675,6 +675,14 @@ function usualProject(data) {
   return keys.reduce(function(best, key) { return best === "" || count(key) > count(best) ? key : best }, "")
 }
 
+// The project for a new task in no group: the one picked, the usual one, or the
+// only one. all: the projects there are, as { value }, empty when not known.
+function looseProject(data, all, picked) {
+  function there(key) { return key !== "" && (all.length === 0 || all.some(function(p) { return p.value === key })) }
+  var usual = usualProject(data)
+  return there(picked) ? picked : there(usual) ? usual : all.length === 1 ? all[0].value : ""
+}
+
 // The address of an issue in the browser, or "".
 function issueUrl(data, key) {
   var site = data.jiraAccount ? data.jiraAccount.site : ""

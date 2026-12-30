@@ -262,3 +262,12 @@ test("in an epic's group, the user's own tasks sit in the plainest tab of their 
   // With no such name, the first.
   assert.equal(M.tabFor([{ id: "todo:a", name: "A", status: "todo" }, { id: "todo:b", name: "B", status: "todo" }], "todo").name, "A")
 })
+
+test("the project for a task in no group: the one picked, the usual one, or the only one there is", () => {
+  const d = M.parse(JSON.stringify({ groups: [{ id: "g", name: "E", jira: { id: "1", key: "PRJ-1" } }] })), all = ["PRJ", "OPS"].map(value => ({ value }))
+  assert.equal(M.looseProject(d, all, "OPS"), "OPS")
+  assert.equal(M.looseProject(d, all, "OLD"), "PRJ")
+  assert.equal(M.looseProject(d, [], ""), "PRJ")
+  assert.equal(M.looseProject(M.empty(), all, ""), "")
+  assert.equal(M.looseProject(M.empty(), [{ value: "OPS" }], ""), "OPS")
+})

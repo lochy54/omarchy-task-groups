@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
+import "Jira.js" as Jira
 import "Model.js" as Model
 import "Phone.js" as Phone
 
@@ -28,12 +29,15 @@ Item {
   property var waiting: []             // commands not carried out yet: { c, since }
   property var moves: []               // statuses to ask Jira for: { id, want }
   property var asked: ({})             // tasks whose status was changed from the phone
-  property string sent: ""             // the list as last left for the phone
+  property var sent: ({})              // what was last left for the phone, by name
   property double sentAt: 0            // in seconds: relays keep the latest
   property double number: 0
   property bool leaving: false
 
   readonly property var jira: store.jira
+  // What's wrong with Jira, for the phone to say.
+  readonly property string bad: !jira || jira.state === "off" ? "" : jira.state === "setup" ? "setup" : jira.state === "error" ? jira.problem
+    : Jira.unsendable(store.data_).length > 0 ? "refused" : ""
   readonly property var change: jira ? jira.change : null
   readonly property var choose: change && !change.busy && change.options.length > 0 && asked[change.taskId] ? { task: change.taskId, options: change.options } : null
   readonly property string trouble: change && !change.busy && change.problem !== "" && asked[change.taskId] ? change.taskId : ""
@@ -80,9 +84,12 @@ Item {
     code = []
     waiting = []
     moves = []
+    desk.end()
     if (helper.running && connected > 0) {
       leaving = true
-      leave({ unlinked: true })
+      stamp()
+      leave("rest", {})
+      leave("state", { unlinked: true })
       farewell.start()
     } else forget()
   }
@@ -112,7 +119,7 @@ Item {
     stdinEnabled: true
     onStarted: {
       root.connected = 0
-      root.sent = ""
+      root.sent = ({})
       write(JSON.stringify({ seed: root.key, relays: root.relays }) + "\n")
       root.publish()
     }
@@ -134,6 +141,7 @@ Item {
       if (connected > 0) problem = ""
     }
     if (m.seen || m.command) seenAt = Date.now()
+    if (m.talk && !leaving) return desk.heard(m.talk)
     var c = Phone.clean(m.command)
     if (!c || leaving) return
     if (Phone.known(store.data_, c.id)) return
@@ -150,7 +158,7 @@ Item {
       var i = Phone.next(store.data_, waiting, Date.now())
       if (i < 0) break
       var c = waiting[i].c
-      var done = Phone.take(store.data_, c, Date.now(), jira ? jira.creator.types : {}, choose)
+      var done = Phone.take(store.data_, c, Date.now(), choose)
       // No room for it: not confirmed, and tried again in a while.
       if (done.how !== "" && !store.apply(done.data)) {
         full.start()
@@ -202,18 +210,27 @@ Item {
   // from then on the phone forgets it.
   function publish() {
     if (!helper.running || leaving || !store.ready || store.dirty || store.readOnly) return
-    var list = Phone.view(store.data_, { codes: codes, colors: colors(), types: jira ? jira.creator.types : {}, choose: choose, trouble: trouble })
-    var text = JSON.stringify(list)
-    if (text === sent) return
+    var how = { codes: codes, colors: colors(), types: jira ? jira.creator.types : {}, choose: choose, trouble: trouble, bad: bad }
+    var list = Phone.view(store.data_, how), rest = Phone.rest(store.data_, how)
+    var text = JSON.stringify(list), more = JSON.stringify(rest)
+    if (text === sent.state && more === sent.rest) return
     if (Date.now() < sentAt * 1000 + 1000) return soon.start()
-    sent = text
-    leave(list)
+    stamp()
+    // The list says which of the rest goes with it.
+    if (more !== sent.rest) restNumber = leave("rest", rest)
+    leave("state", Object.assign({ rest: restNumber }, list))
+    sent = { state: text, rest: more }
   }
-  function leave(list) {
-    sentAt = Math.max(Math.floor(Date.now() / 1000), sentAt + 1)
+  property double restNumber: 0
+  function stamp() { sentAt = Math.max(Math.floor(Date.now() / 1000), sentAt + 1) }
+  function leave(name, list) {
     number = Math.max(Date.now(), number + 1)
-    helper.write(JSON.stringify({ state: Object.assign({ n: number, at: Date.now() }, list), at: sentAt }) + "\n")
+    helper.write(JSON.stringify({ name: name, state: Object.assign({ n: number, at: Date.now() }, list), at: sentAt }) + "\n")
+    return number
   }
+  // To the phones that are open now, and to nobody later.
+  function say(message) { if (helper.running && !leaving) helper.write(JSON.stringify({ say: message }) + "\n") }
+  PhoneDesk { id: desk; phone: root }
   Timer { id: soon; interval: 300; onTriggered: root.publish() }
   function later() { if (helper.running && !soon.running) soon.start() }
 
@@ -226,18 +243,23 @@ Item {
   onCodesChanged: later()
   onChooseChanged: later()
   onTroubleChanged: later()
+  onBadChanged: later()
   // Relays drop it after four weeks.
   Timer {
     interval: 86400000
     repeat: true
     running: helper.running
-    onTriggered: { root.sent = ""; root.publish() }
+    onTriggered: { root.sent = ({}); root.publish() }
   }
 
   // The types to pick from for a new task in an epic.
   readonly property string projects: {
     var seen = {}
-    if (on && jira && jira.state === "ok") store.data_.groups.forEach(function(g) { if (g.jira) seen[Phone.project(g.jira.key)] = true })
+    if (on && jira && jira.state === "ok") {
+      store.data_.groups.forEach(function(g) { if (g.jira) seen[Phone.project(g.jira.key)] = true })
+      var usual = Model.usualProject(store.data_)
+      if (usual) seen[usual] = true
+    }
     return Object.keys(seen).slice(0, 10).join(" ")
   }
   onProjectsChanged: if (projects !== "") projects.split(" ").forEach(function(p) { jira.creator.needTypes(p) })

@@ -13,6 +13,8 @@ Item {
 
   required property var jira
   readonly property var store: jira.store
+  property var creator: jira.creator
+  property var main: root            // whose edits count: see there
 
   // New titles on their way, by group or task id: { title, busy, problem, detail }.
   property var titles: ({})
@@ -26,7 +28,8 @@ Item {
   property var editing: null
   signal edited(string id)
 
-  // What Jira's search may not know yet: see Edit.settle().
+  // What Jira's search may not know yet: see Edit.settle(). The main one's has
+  // what every one of these changed.
   property var edits: ({ titles: {}, types: {}, gone: {} })
 
   function reset() {
@@ -83,7 +86,7 @@ Item {
   }
 
   function keepTitle(id, issueId, title) {
-    edits.titles[issueId] = { title: title, until: Date.now() + 60000 }
+    main.edits.titles[issueId] = { title: title, until: Date.now() + 60000 }
     store.apply(Edit.renamed(store.data_, id, title))
   }
 
@@ -112,8 +115,8 @@ Item {
     }, function(why) { fail(why, "") })
     var issue = Edit.issueOf(store.data_, id)
     if (!issue) return
-    jira.creator.loadPeople(Jira.project(issue.key))
-    if (!issue.epic) jira.creator.needTypes(Jira.project(issue.key))
+    creator.loadPeople(Jira.project(issue.key))
+    if (!issue.epic) creator.needTypes(Jira.project(issue.key))
   }
 
   function close() { editing = null }
@@ -246,7 +249,7 @@ Item {
   }
 
   function keepType(id, issueId, type) {
-    edits.types[issueId] = { type: type, until: Date.now() + 60000 }
+    main.edits.types[issueId] = { type: type, until: Date.now() + 60000 }
     store.apply(Edit.retyped(store.data_, id, type))
   }
 
@@ -335,7 +338,7 @@ Item {
   function gone(mine, issue) {
     if (removal === mine) removal = null
     if (jira.stale()) return
-    edits.gone[issue.id] = Date.now() + 5 * 60000
+    main.edits.gone[issue.id] = Date.now() + 5 * 60000
     store.apply(Edit.deleted(store.data_, mine.id, Date.now(), mine.sent))
   }
 }

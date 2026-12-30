@@ -2,7 +2,7 @@
 
 ## 2.0.0 (not released)
 
-- **Your phone**: link one from Settings by scanning a code, with nothing to install, and start, stop, complete and add tasks from anywhere. What you do while the computer is off is carried out when it's back, with the right times. Messages are encrypted; it's off until you link a phone. See [Task Groups on your phone](docs/phone.md).
+- **Your phone**: link one from Settings by scanning a code, with nothing to install, and do what the panel does from anywhere: timers, tasks, subtasks, groups and notes, and in Jira creating, editing, changing status and deleting. What doesn't need Jira's answer can be done while the computer is off, and is carried out when it's back, with the right times. Messages are encrypted; it's off until you link a phone. See [Task Groups on your phone](docs/phone.md).
 
 ## 1.9.0 (2026-12-23)
 

@@ -127,12 +127,7 @@ Item {
   property string pickedProject: ""
   property bool projectMissing: false
   readonly property bool looseOffered: jira !== null && jiraState !== "off" && jiraState !== "setup" && page === "none"
-  readonly property string looseProject: {
-    var all = jira ? jira.creator.projects : []
-    function there(key) { return key !== "" && (all.length === 0 || all.some(function(p) { return p.value === key })) }
-    var usual = Model.usualProject(tasksData)
-    return there(pickedProject) ? pickedProject : there(usual) ? usual : all.length === 1 ? all[0].value : ""
-  }
+  readonly property string looseProject: Model.looseProject(tasksData, jira ? jira.creator.projects : [], pickedProject)
   onLooseProjectChanged: if (looseProject) projectMissing = false
   function setLooseInJira(on) {
     looseInJira = on

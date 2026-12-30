@@ -53,6 +53,9 @@ Item {
   property var jobs: []
   readonly property JiraCreate creator: JiraCreate { jira: root }
   readonly property JiraEdit editor: JiraEdit { jira: root }
+  // The same for what's done from a phone, so that neither is in the other's way.
+  readonly property JiraCreate farCreator: JiraCreate { jira: root }
+  readonly property JiraEdit farEditor: JiraEdit { jira: root; creator: root.farCreator; main: root.editor }
 
   // off: turned off in settings. setup: a setting or the token isn't right.
   readonly property string state: !check.on ? "off"
@@ -88,6 +91,8 @@ Item {
     change = null
     creator.reset()
     editor.reset()
+    farCreator.reset()
+    farEditor.reset()
     problem = ""
     pauseUntil = 0
     failures = 0

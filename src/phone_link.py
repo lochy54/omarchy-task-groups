@@ -3,9 +3,12 @@
 to it in lines of JSON; it keeps nothing on disk and runs nothing.
 
 In:   {"seed": "...", "relays": ["wss://..."]}   first, once
-      {"state": {...}, "at": seconds}            the list to leave for the phone
+      {"state": {...}, "at": seconds, "name": "state"}   something to leave for
+                                                 the phone, in place of the last
+      {"say": {...}}                             something for a phone that's open
 Out:  {"relays": 3}                              how many are connected
       {"command": {...}}                         what was pressed on the phone
+      {"talk": {...}}                            what an open phone says
       {"seen": true}                             a phone has just been opened
 It ends when its input does, so it never outlives the plugin."""
 import base64
@@ -27,7 +30,7 @@ import phone_crypto as crypto  # noqa: E402
 
 KEPT, PASSING, DAY = 30078, 20078, 86400
 MAX_MESSAGE = 256 * 1024
-MAX_COMMAND = 8 * 1024
+MAX_COMMAND = 64 * 1024
 
 
 class Closed(Exception):
@@ -130,14 +133,14 @@ class Link:
         self.other = crypto.public_key(hashlib.sha256(seed + b"phone").digest())
         self.conversation = crypto.conversation_key(self.key, self.other)
         self.tell, self.lock = tell, threading.Lock()
-        self.open, self.latest, self.seen, self.answered = {}, None, {}, 0.0
+        self.open, self.latest, self.seen, self.answered = {}, {}, {}, 0.0
         for url in relays:
             threading.Thread(target=self.keep, args=(url,), daemon=True).start()
 
-    def seal(self, message, at=None):
+    def seal(self, message, at=None, name="state"):
         kept = at is not None
         at = at or int(time.time())
-        tags = [["d", "state"], ["expiration", str(at + 28 * DAY)]] if kept else []
+        tags = [["d", name], ["expiration", str(at + 28 * DAY)]] if kept else []
         e = {"pubkey": self.public, "created_at": at, "kind": KEPT if kept else PASSING, "tags": tags,
              "content": crypto.encrypt(json.dumps(message, ensure_ascii=False, separators=(",", ":")), self.conversation)}
         e["id"] = self.digest(e)
@@ -157,10 +160,10 @@ class Link:
             except OSError:
                 w.close()
 
-    def leave(self, state, at):
-        text = self.seal(state, at)
+    def leave(self, state, at, name):
+        text = self.seal(state, at, name)
         with self.lock:
-            self.latest = text
+            self.latest[name] = text
         self.send(text)
 
     def keep(self, url):
@@ -173,11 +176,11 @@ class Link:
                     w.send(json.dumps(["REQ", "all", {"kinds": [KEPT, PASSING], "authors": [self.other.hex()], "since": int(time.time()) - 28 * DAY}]))
                     with self.lock:
                         self.open[url] = w
-                        latest, n = self.latest, len(self.open)
+                        latest, n = list(self.latest.values()), len(self.open)
                     tries = 0
                     self.tell({"relays": n})
-                    if latest:
-                        w.send(latest)
+                    for text in latest:
+                        w.send(text)
                     self.listen(w)
                 finally:
                     w.close()
@@ -234,6 +237,8 @@ class Link:
             return
         if e["kind"] == KEPT:
             self.tell({"command": c})
+        elif c.get("do") == "talk":
+            self.tell({"talk": c})
         elif c.get("do") == "hello" and time.monotonic() - self.answered > 0.5:
             self.answered = time.monotonic()
             self.tell({"seen": True})
@@ -257,7 +262,10 @@ def main():
     for line in sys.stdin:
         m = json.loads(line)
         try:
-            link.leave(m["state"], int(m["at"]))
+            if "say" in m:
+                link.send(link.seal(m["say"]))
+            else:
+                link.leave(m["state"], int(m["at"]), str(m.get("name", "state")))
         except ValueError:
             tell({"problem": "large"})
     os._exit(0)
