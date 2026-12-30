@@ -28,6 +28,14 @@ Needs Omarchy 4.5 or newer. Jira also uses `curl`, and updates `git`; Omarchy in
 | --- | --- |
 | ![Search results by group, with each task's status](docs/images/search.png) | ![A new group that is also an epic in Jira, with what Jira asks for in small boxes under its name](docs/images/new-epic.png) |
 
+## New in 2.0
+
+- **The whole panel on your phone**: timers, tasks, subtasks, groups, notes and Jira, at home or away. Link it once from **Settings** by scanning a code; there's no app and no account.
+- **It works while the computer is off**: what doesn't need Jira's answer is carried out when the computer is back, with the time you did it.
+- **Private**: messages are encrypted with a key that's only in the code. It's off until you link a phone. [How it works](docs/phone.md)
+
+![On the phone: the running timer and what can be done with a task, a new task in Jira with its fields, and the question before deleting one](docs/images/phone.png)
+
 ## New in 1.9
 
 - **Everything where it is**: the pencil lets you type a title right in its row, with the type, the fields and who it's assigned to in small boxes under it. A new group or epic is made the same way, with no form to go to.

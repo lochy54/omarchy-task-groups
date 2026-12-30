@@ -2,6 +2,8 @@
 
 Do what the panel does from your phone, at home or away: timers, tasks, groups, notes and Jira. It's off until you link a phone.
 
+![On the phone: the running timer and what can be done with a task, a new task in Jira with its fields, and the question before deleting one](images/phone.png)
+
 ## Link a phone
 
 1. In the panel, open **Settings** and choose **Link a phone**.
@@ -40,6 +42,6 @@ The computer and the phone leave each other messages on four public [Nostr](http
 - **Messages are encrypted and signed** ([NIP-44](https://github.com/nostr-protocol/nips/blob/master/44.md), [BIP-340](https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki)) with a key made on this computer. It's only in the code you scan, on the phones you link and in `~/.config/omarchy-task-groups/phone-key`, readable only by you.
 - **Relays see** your internet address, when messages are sent and how large they are. They may keep the encrypted messages longer than asked, so someone who had both those and the key could read them.
 - **The phone gets** the titles, groups, times and Jira codes of your tasks, your notes, the comment of a session not sent yet and your Jira site's address. When you open a form, it also gets what that form shows: fields, choices and the names of people you can assign to. It never gets Jira's token or your email. With **Titles from Jira on the phone** set to **Only their codes**, titles and epics' names from Jira don't leave this computer, nor do the texts in its fields when you edit.
-- **The page** is hosted on GitHub Pages and holds no data. The key is in a part of the link that browsers don't send. As with any page, whoever controls it could change it.
+- **The page** is hosted on GitHub Pages, from [its own repository](https://github.com/lochy54/task-groups-phone), and holds no data. The key is in a part of the link that browsers don't send. As with any page, whoever controls it could change it.
 
 On the computer, `src/phone_link.py` does this, with only Python's own library. It makes no request while the phone is off in Settings.

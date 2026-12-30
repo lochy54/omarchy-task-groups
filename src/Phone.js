@@ -4,7 +4,7 @@
 // What the phone is shown, and what its commands do, with no I/O. Phone.qml
 // does the talking.
 
-var PAGE = "https://lochy54.github.io/task-groups-phone-test/app/"
+var PAGE = "https://lochy54.github.io/task-groups-phone/"
 // The page uses the same ones.
 var RELAYS = ["wss://nos.lol", "wss://relay.primal.net", "wss://relay.snort.social", "wss://nostr.mom"]
 var MAX_SHOWN = 200          // tasks
